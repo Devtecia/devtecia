@@ -81,7 +81,7 @@ export default function NotesNav({ pages, failed = false, search, pathname: path
   );
 
   return (
-    <nav className="notes-nav" aria-label="Notas" data-shown={shown || undefined}>
+    <nav className="notes-nav" aria-label="Notas" data-shown={shown || undefined} data-searching={searching || undefined}>
       <div className="notes-nav-head">
         <button className="notes-nav-toggle" type="button" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Ocultar notas' : 'Ver todas las notas'}</button>
         <button className="notes-search-button" type="button" onClick={() => setSearching(true)}>
