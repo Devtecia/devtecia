@@ -6,7 +6,7 @@ Database schema for the internal admin at `/admin`.
 
 Devtecia production (`izquyzflamarupavwrds`) has migrations `0001`–`0004` applied. Their CLI history was reconciled on 2026-10-12 after verifying the existing baseline and Marketing schema. Do not replay these files or reset production.
 
-`0007_staff.sql` (staff directory and time off, `/admin/staff`) was applied on 2026-12-15 and recorded as version `0007`. `0006_organization_workspace.sql` was recovered from the production migration record on the same day (function bodies verified by checksum), so local and remote history match again. `0008_notes_blocks.sql` (more note blocks, nesting and icons) was applied the same day and recorded as `0008`. `0009_notes_history_comments_images.sql` (note history, comments and pictures) is **not applied yet**: the app hides those sections until it is.
+`0007_staff.sql` (staff directory and time off, `/admin/staff`) was applied on 2026-12-15 and recorded as version `0007`. `0006_organization_workspace.sql` was recovered from the production migration record on the same day (function bodies verified by checksum), so local and remote history match again. `0008_notes_blocks.sql` (more note blocks, nesting and icons) was applied the same day and recorded as `0008`. `0009_notes_history_comments_images.sql` (note history, comments and pictures) was applied on 2026-12-15 and recorded as `0009` (function bodies verified by checksum).
 
 ## CLI quick path
 
