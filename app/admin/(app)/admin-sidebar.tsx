@@ -1,4 +1,4 @@
-import { FoldersIcon, IdentificationBadgeIcon, MegaphoneIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react/ssr';
+import { FoldersIcon, IdentificationBadgeIcon, MegaphoneIcon, NotebookIcon, SignOutIcon, UsersIcon } from '@phosphor-icons/react/ssr';
 import type { CSSProperties } from 'react';
 import { roleLabels, type AdminProfile } from '../../../lib/admin/session-types';
 
@@ -19,7 +19,7 @@ export default function AdminSidebar({ profile, pathname, signOut }: AdminSideba
         <span className="sidebar-mark" aria-hidden="true">D</span>
         <span>
           <strong>Devtecia Admin</strong>
-          <small>Proyectos, tareas y equipo</small>
+          <small>Proyectos, páginas y equipo</small>
         </span>
       </a>
 
@@ -30,6 +30,12 @@ export default function AdminSidebar({ profile, pathname, signOut }: AdminSideba
             <a className="nav-item" href="/admin/marketing" {...currentProps(isCurrent(pathname, '/admin/marketing'))}>
               <MegaphoneIcon aria-hidden="true" />
               <span>Marketing</span>
+            </a>
+          </li>
+          <li>
+            <a className="nav-item" href="/admin/pages" {...currentProps(isCurrent(pathname, '/admin/pages'))}>
+              <NotebookIcon aria-hidden="true" />
+              <span>Páginas</span>
             </a>
           </li>
           <li>

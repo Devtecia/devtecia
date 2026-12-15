@@ -6,7 +6,7 @@ Database schema for the internal admin at `/admin`.
 
 Devtecia production (`izquyzflamarupavwrds`) has migrations `0001`–`0004` applied. Their CLI history was reconciled on 2026-10-12 after verifying the existing baseline and Marketing schema. Do not replay these files or reset production.
 
-`0007_staff.sql` (staff directory and time off, `/admin/staff`) was applied on 2026-12-15 and recorded as version `0007`. Production also records `0006 organization_workspace`, whose file is not in this repository's `main` yet: commit it before running `supabase db push`.
+`0007_staff.sql` (staff directory and time off, `/admin/staff`) was applied on 2026-12-15 and recorded as version `0007`. `0006_organization_workspace.sql` was recovered from the production migration record on the same day (function bodies verified by checksum), so local and remote history match again.
 
 ## CLI quick path
 

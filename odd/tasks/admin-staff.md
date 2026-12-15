@@ -49,4 +49,4 @@ Applied 2026-12-15 in one transaction and recorded as `0007 staff`. Checked afte
 Revert the commit. If `0007` was applied: drop trigger `staff_on_profile_created` on `public.profiles`, the four time off functions and `staff_from_profile()`, then tables `time_off`, `staff_private`, `staff`. Nothing else references them.
 
 ## Next step
-Push this commit together with the missing `0006_organization_workspace.sql`, then sign in and check the directory, a person page and one time off request end to end.
+Sign in and check the directory, a person page and one time off request end to end.
