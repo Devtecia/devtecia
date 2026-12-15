@@ -2,7 +2,9 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { isPageScope, pageErrorMessage, parseBlocks, parseTitle } from '../../../../lib/admin/pages-input';
+import { cloneBlocks } from '../../../../lib/admin/page-editing';
+import { getPage, listPagesForSearch } from '../../../../lib/admin/pages';
+import { isPageScope, MAX_TITLE, pageErrorMessage, parseBlocks, parseTitle, searchNotes, type SearchHit } from '../../../../lib/admin/pages-input';
 import { getAdminSession } from '../../../../lib/admin/session';
 import { isUuid } from '../../../../lib/admin/task-input';
 import { createClient } from '../../../../lib/supabase/server';
@@ -81,4 +83,40 @@ export async function changePageArchive(_previous: PageActionState, formData: Fo
   revalidatePath('/admin/notes', 'layout');
   if (kind === 'archive') redirect('/admin/notes');
   return {};
+}
+
+/** Copies a note next to the original. Its subnotes are not copied. */
+export async function duplicatePage(_previous: PageActionState, formData: FormData): Promise<PageActionState> {
+  const id = formData.get('id');
+  if (!isUuid(id)) return { message: 'No pudimos identificar la nota. Recarga e intenta de nuevo.' };
+
+  const session = await getAdminSession();
+  if (session.status !== 'active') redirect('/admin/login');
+
+  const page = await getPage(id).catch(() => null);
+  if (!page || page.archived_at) return { message: pageErrorMessage('P0002') };
+  const blocks = parseBlocks(cloneBlocks(page.blocks));
+  if (!blocks.ok) return { message: blocks.message };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc('mutate_organization_page', {
+    p_input: { kind: 'create', scope: page.scope, parentId: page.parent_id, title: `Copia de ${page.title}`.slice(0, MAX_TITLE), blocks: blocks.value },
+  });
+  const copy = (data as { id?: unknown } | null)?.id;
+  if (error || !isUuid(copy)) return { message: pageErrorMessage(error?.code) };
+
+  revalidatePath('/admin/notes', 'layout');
+  redirect(`/admin/notes/${copy}`);
+}
+
+/** Quick search over the notes the signed in person may see. */
+export async function findNotes(query: string): Promise<SearchHit[]> {
+  if (typeof query !== 'string' || !query.trim() || query.length > 100) return [];
+  const session = await getAdminSession();
+  if (session.status !== 'active') return [];
+  try {
+    return searchNotes(await listPagesForSearch(), query);
+  } catch {
+    return [];
+  }
 }

@@ -65,3 +65,14 @@ export function PageArchiveButton({ action, id, version, kind, title }: ArchiveP
     </form>
   );
 }
+
+export function PageDuplicateButton({ action, id, title }: { action: ArchiveProps['action']; id: string; title: string }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  return (
+    <form className="page-archive" action={formAction}>
+      <input type="hidden" name="id" value={id} />
+      <button className="button button--small" type="submit" disabled={pending} aria-label={`Duplicar ${title}`}>{pending ? 'Duplicando…' : 'Duplicar'}</button>
+      {state.message ? <p role="alert" className="field-error">{state.message}</p> : null}
+    </form>
+  );
+}

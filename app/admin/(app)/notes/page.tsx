@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import { listPages } from '../../../../lib/admin/pages';
-import { buildPageTree } from '../../../../lib/admin/pages-input';
+import { formatDay } from '../../../../lib/admin/staff-workload';
 import Topbar from '../topbar';
 import { changePageArchive } from './actions';
-import { ArchivedPages, PageTree } from './page-tree';
+import { ArchivedPages } from './page-tree';
 
 export const metadata: Metadata = { title: 'Notas' };
 
@@ -23,7 +23,7 @@ export default async function PagesIndex({ searchParams }: { searchParams: Promi
           <div>
             <p className="micro-label">Equipo</p>
             <h1>{archivedView ? 'Notas archivadas' : 'Notas'}</h1>
-            <p>{archivedView ? 'Restaura una nota para volver a editarla. Sus subnotas archivadas con ella vuelven también.' : 'Procesos, guías y notas del equipo, y un espacio personal que solo ves tú.'}</p>
+            <p>{archivedView ? 'Restaura una nota para volver a editarla. Sus subnotas archivadas con ella vuelven también.' : 'Procesos, guías y notas del equipo, y un espacio personal que solo ves tú. El árbol completo está a la izquierda.'}</p>
           </div>
           <div className="staff-head-actions">
             {archivedView
@@ -36,22 +36,21 @@ export default async function PagesIndex({ searchParams }: { searchParams: Promi
         ) : archivedView ? (
           <section className="panel" aria-label="Notas archivadas"><ArchivedPages pages={archived} action={changePageArchive} /></section>
         ) : (
-          <div className="users-layout page-columns">
-            <section className="panel" aria-labelledby="pages-shared-title">
-              <div className="page-section-head">
-                <h2 id="pages-shared-title">Compartidas</h2>
-                <a className="button button--small" href="/admin/notes/new?scope=shared">Nueva</a>
-              </div>
-              <PageTree nodes={buildPageTree(active.filter(page => page.scope === 'shared'))} empty="Todavía no hay notas compartidas." />
-            </section>
-            <section className="panel" aria-labelledby="pages-personal-title">
-              <div className="page-section-head">
-                <h2 id="pages-personal-title">Personales</h2>
-                <a className="button button--small" href="/admin/notes/new?scope=personal">Nueva</a>
-              </div>
-              <PageTree nodes={buildPageTree(active.filter(page => page.scope === 'personal'))} empty="Aquí van tus notas. Nadie más las ve." />
-            </section>
-          </div>
+          <section className="panel" aria-labelledby="notes-recent-title">
+            <div className="page-section-head"><h2 id="notes-recent-title">Editadas hace poco</h2></div>
+            {active.length === 0 ? <p className="users-empty">Todavía no hay notas. Crea la primera.</p> : (
+              <ul className="page-archived">
+                {[...active].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 10).map(page => (
+                  <li key={page.id}>
+                    <span>
+                      <a href={`/admin/notes/${page.id}`}>{page.title}</a>
+                      <small>{page.scope === 'personal' ? 'Personal' : 'Compartida'} · {formatDay(page.updated_at.slice(0, 10))}</small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
       </main>
     </>

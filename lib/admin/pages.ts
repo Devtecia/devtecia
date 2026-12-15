@@ -19,3 +19,13 @@ export async function getPage(id: string): Promise<OrganizationPage | null> {
   if (error) throw new Error('Could not load the page.');
   return data;
 }
+
+/** Active notes with their content, for search. Row level security limits them to what the person may see. */
+export async function listPagesForSearch(): Promise<Pick<OrganizationPage, 'id' | 'title' | 'scope' | 'blocks'>[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('organization_pages').select('id, title, scope, blocks')
+    .is('archived_at', null).order('updated_at', { ascending: false }).limit(1000)
+    .returns<Pick<OrganizationPage, 'id' | 'title' | 'scope' | 'blocks'>[]>();
+  if (error) throw new Error('Could not search pages.');
+  return data ?? [];
+}

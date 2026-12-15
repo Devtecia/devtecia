@@ -6,15 +6,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import AdminSidebar from '../app/admin/(app)/admin-sidebar';
 import { PageContent, Subpages } from '../app/admin/(app)/notes/[id]/page-content';
 import PageEditor from '../app/admin/(app)/notes/[id]/page-editor';
-import { NewPageForm, PageArchiveButton } from '../app/admin/(app)/notes/page-forms';
+import NotesNav from '../app/admin/(app)/notes/notes-nav';
+import { NewPageForm, PageArchiveButton, PageDuplicateButton } from '../app/admin/(app)/notes/page-forms';
 import { ArchivedPages, PageTree } from '../app/admin/(app)/notes/page-tree';
 import { InlineText } from '../app/admin/(app)/notes/inline-text';
 import { hasInlineFormat, parseInline, safeHref } from '../lib/admin/inline-markdown';
 import {
-  blocksToSave, changeText, ensureContent, formatSelection, joinWithPrevious, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
+  blocksToSave, changeText, cloneBlocks, ensureContent, formatSelection, joinWithPrevious, moveBlockTo, parsePastedLine, pasteLines, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
 } from '../lib/admin/page-editing';
 import {
-  buildPageTree, groupBlocks, isPageScope, pageAncestors, pageErrorMessage, parseBlocks, parseTitle,
+  buildPageTree, descendantIds, groupBlocks, isPageScope, moveTargets, pageAncestors, searchNotes, pageErrorMessage, parseBlocks, parseTitle,
   type PageBlock, type PageSummary,
 } from '../lib/admin/pages-input';
 
@@ -327,11 +328,135 @@ test('the editor shows formatted text and the archived view renders it too', () 
   assert.match(read, /<h2>Plan <strong>2027<\/strong><\/h2><ul><li>ver <a href="https:\/\/x\.co\/"/);
 });
 
+// --- Paste, drag, move, search and the tree ---
+
+test('reads pasted lines as markdown', () => {
+  assert.deepEqual(parsePastedLine('  # Plan  '), { type: 'heading1', text: 'Plan' });
+  assert.deepEqual(parsePastedLine('### Detalle'), { type: 'heading2', text: 'Detalle' });
+  assert.deepEqual(parsePastedLine('- uno'), { type: 'bullet', text: 'uno' });
+  assert.deepEqual(parsePastedLine('• uno'), { type: 'bullet', text: 'uno' });
+  assert.deepEqual(parsePastedLine('- [x] hecho'), { type: 'checklist', text: 'hecho', checked: true });
+  assert.deepEqual(parsePastedLine('[ ] pendiente'), { type: 'checklist', text: 'pendiente' });
+  assert.deepEqual(parsePastedLine('> cita'), { type: 'quote', text: 'cita' });
+  assert.deepEqual(parsePastedLine('***'), { type: 'divider', text: '' });
+  assert.deepEqual(parsePastedLine('1. primero'), { type: 'paragraph', text: '1. primero' });
+  assert.deepEqual(parsePastedLine('-sin espacio'), { type: 'paragraph', text: '-sin espacio' });
+});
+
+test('pasting several lines makes blocks and keeps the text around the caret', () => {
+  const start = [block(1, 'paragraph', 'antes|después')];
+  const edit = pasteLines(start, id(1), 5, 6, 'uno\r\n\r\n- dos\n# tres')!;
+  assert.deepEqual(texts(edit.blocks), ['paragraph:antesuno', 'bullet:dos', 'heading1:tresdespués']);
+  assert.deepEqual(edit.focus, { id: edit.blocks[2].id, at: 4 });
+  assert.equal(new Set(edit.blocks.map(item => item.id)).size, 3);
+  const empty = pasteLines([block(1, 'paragraph', '')], id(1), 0, 0, '# Título\ntexto')!;
+  assert.deepEqual(texts(empty.blocks), ['heading1:Título', 'paragraph:texto']);
+  assert.equal(empty.blocks[0].id, id(1));
+  const inList = pasteLines([block(1, 'bullet', 'a')], id(1), 1, 1, 'b\nc')!;
+  assert.deepEqual(texts(inList.blocks), ['bullet:ab', 'paragraph:c']);
+  const rule = pasteLines([block(1, 'paragraph', 'x')], id(1), 1, 1, 'a\n---')!;
+  assert.deepEqual(texts(rule.blocks), ['paragraph:xa', 'divider:']);
+  assert.equal(pasteLines(start, id(1), 0, 0, 'una línea'), null);
+  assert.equal(pasteLines(start, id(1), 0, 0, 'una\n\n  \n'), null);
+  assert.equal(pasteLines([block(1, 'divider')], id(1), 0, 0, 'a\nb'), null);
+});
+
+test('a paste never goes over the block or text limits', () => {
+  const nearlyFull = Array.from({ length: 198 }, (_, n) => block(n, 'paragraph', 'x'));
+  const edit = pasteLines(nearlyFull, id(5), 1, 1, 'a\nb\nc\nd\ne')!;
+  assert.equal(edit.blocks.length, 200);
+  assert.equal(edit.blocks[7].text, 'c\nd\ne');
+  const long = pasteLines([block(1, 'paragraph', 'x'.repeat(9_990))], id(1), 9_990, 9_990, 'y'.repeat(50) + '\nfin')!;
+  assert.ok(long.blocks.every(item => item.text.length <= 10_000));
+});
+
+test('dragging places a block before or after another', () => {
+  const list = [block(1, 'paragraph', 'a'), block(2, 'paragraph', 'b'), block(3, 'paragraph', 'c')];
+  assert.deepEqual(texts(moveBlockTo(list, id(1), id(3), true).blocks), ['paragraph:b', 'paragraph:c', 'paragraph:a']);
+  assert.deepEqual(texts(moveBlockTo(list, id(3), id(1), false).blocks), ['paragraph:c', 'paragraph:a', 'paragraph:b']);
+  assert.equal(moveBlockTo(list, id(1), id(2), false).blocks, list);
+  assert.equal(moveBlockTo(list, id(1), id(1), true).blocks, list);
+  assert.equal(moveBlockTo(list, id(9), id(1), true).blocks, list);
+});
+
+test('a copy gets new block ids and the same content', () => {
+  const original = [block(1, 'checklist', 'x', { checked: true }), block(2, 'divider')];
+  const copy = cloneBlocks(original);
+  assert.deepEqual(copy.map(({ id: _id, ...rest }) => rest), original.map(({ id: _id, ...rest }) => rest));
+  assert.ok(copy.every((item, index) => item.id !== original[index].id));
+  assert.ok(parseBlocks(copy).ok);
+});
+
+test('a note can move only to notes of its kind that are not inside it', () => {
+  const pages = [page(1, { title: 'Raíz' }), page(2, { title: 'Hija', parent_id: id(1) }), page(3, { title: 'Nieta', parent_id: id(2) }), page(4, { title: 'Otra' }),
+    page(5, { title: 'Privada', scope: 'personal' }), page(6, { title: 'Vieja', archived_at: '2026-01-01T00:00:00Z' }), page(7, { title: 'Bajo otra', parent_id: id(4) })];
+  assert.deepEqual([...descendantIds(pages, id(1))].sort(), [id(2), id(3)]);
+  assert.deepEqual(moveTargets(pages, pages[0]), [{ id: id(4), title: 'Otra', depth: 0 }, { id: id(7), title: 'Bajo otra', depth: 1 }]);
+  assert.deepEqual(moveTargets(pages, pages[2]).map(target => target.title), ['Otra', 'Bajo otra', 'Raíz', 'Hija']);
+  assert.deepEqual(moveTargets(pages, pages[4]), []);
+  const loop = [page(1, { parent_id: id(2) }), page(2, { parent_id: id(1) })];
+  assert.deepEqual([...descendantIds(loop, id(1))], [id(2)]);
+});
+
+test('search matches every word in title or content, without accents, titles first', () => {
+  const notes = [
+    { id: id(1), title: 'Cobro a clientes', scope: 'shared' as const, blocks: [block(1, 'paragraph', 'Anticipo del **50 %** al iniciar')] },
+    { id: id(2), title: 'Onboarding', scope: 'shared' as const, blocks: [block(2, 'paragraph', 'El cobro del primer mes va en la [guía](https://x.co) de facturación')] },
+    { id: id(3), title: 'Ideas', scope: 'personal' as const, blocks: [] },
+  ];
+  assert.deepEqual(searchNotes(notes, 'cobro').map(hit => hit.id), [id(1), id(2)]);
+  assert.deepEqual(searchNotes(notes, 'FACTURACION guia').map(hit => hit.id), [id(2)]);
+  assert.equal(searchNotes(notes, 'facturación')[0].snippet, 'El cobro del primer mes va en la guía de facturación');
+  assert.equal(searchNotes(notes, 'anticipo')[0].snippet, 'Anticipo del 50 % al iniciar');
+  assert.deepEqual(searchNotes(notes, 'ideas')[0], { id: id(3), title: 'Ideas', scope: 'personal', snippet: '' });
+  assert.deepEqual(searchNotes(notes, 'cobro inexistente'), []);
+  assert.deepEqual(searchNotes(notes, '   '), []);
+  assert.equal(searchNotes([{ id: id(4), title: 'Rara', scope: 'shared', blocks: null as never }], 'rara').length, 1);
+});
+
+test('the tree shows both kinds of notes and opens the path to the current one', () => {
+  const pages = [page(1, { title: 'Procesos' }), page(2, { title: 'Cobros', parent_id: id(1) }), page(3, { title: 'Detalle', parent_id: id(2) }),
+    page(4, { title: 'Onboarding' }), page(5, { title: 'Primer día', parent_id: id(4) }), page(6, { title: 'Mías', scope: 'personal' })];
+  const html = renderToStaticMarkup(createElement(NotesNav, { pages, search: async () => [], pathname: `/admin/notes/${id(3)}` }));
+  assert.match(html, /<nav class="notes-nav" aria-label="Notas"/);
+  assert.match(html, /aria-expanded="true" aria-label="Contraer Procesos"/);
+  assert.match(html, /aria-expanded="false" aria-label="Desplegar Onboarding"/);
+  assert.match(html, new RegExp(`<a href="/admin/notes/${id(3)}" aria-current="page">Detalle</a>`));
+  assert.doesNotMatch(html, /Primer día/);
+  assert.match(html, /Mías/);
+  assert.match(html, new RegExp(`href="/admin/notes/new\\?parent=${id(1)}" aria-label="Nueva nota dentro de Procesos"`));
+  assert.match(html, /href="\/admin\/notes\/new\?scope=personal" aria-label="Nueva nota personal"/);
+  assert.match(html, /<kbd>Ctrl K<\/kbd>/);
+  const empty = renderToStaticMarkup(createElement(NotesNav, { pages: [], search: async () => [], pathname: '/admin/notes' }));
+  assert.match(empty, /Aún no hay notas del equipo/);
+  assert.match(renderToStaticMarkup(createElement(NotesNav, { pages: [], failed: true, search: async () => [], pathname: '/admin/notes' })), /role="alert">No pudimos cargar las notas/);
+});
+
+test('the editor offers move, a draggable handle and strike in the format bar', () => {
+  const html = renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 1, parent_id: null, title: 'N', blocks: [block(1, 'paragraph', 'x')] }, save: async () => ({ ok: true as const }), moveTargets: [] }));
+  assert.match(html, /aria-haspopup="dialog" aria-expanded="false">Mover<\/button>/);
+  assert.match(html, /class="page-block-handle"[^>]*draggable="true"/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 1, parent_id: null, title: 'N', blocks: [] }, save: async () => ({ ok: true as const }) })), />Mover</);
+  assert.equal(formatSelection([block(1, 'paragraph', 'hola')], id(1), 0, 4, 'strike').blocks[0].text, '~~hola~~');
+  assert.match(renderToStaticMarkup(createElement(PageDuplicateButton, { action: noop, id: id(1), title: 'Guías' })), /aria-label="Duplicar Guías"/);
+});
+
+test('search and duplicate run with the user session and respect row level security', () => {
+  const actions = source('../app/admin/(app)/notes/actions.ts');
+  assert.match(actions, /export async function findNotes[\s\S]*query\.length > 100\) return \[\]/);
+  assert.match(actions, /export async function duplicatePage[\s\S]*if \(!page \|\| page\.archived_at\) return/);
+  assert.match(source('../lib/admin/pages.ts'), /listPagesForSearch[\s\S]*\.is\('archived_at', null\)/);
+  const editor = source('../app/admin/(app)/notes/[id]/page-editor.tsx');
+  assert.match(editor, /format !== 'link' \|\| start !== end/);
+  assert.match(editor, /parentId: snapshot\.parentId/);
+});
+
 test('the editor never takes the stored version from refreshed props', () => {
   const editor = source('../app/admin/(app)/notes/[id]/page-editor.tsx');
   assert.match(editor, /const version = useRef\(page\.version\)/);
   assert.match(editor, /version\.current \+= 1/);
   assert.equal(editor.match(/page\.version/g)?.length, 1);
+  assert.equal(editor.match(/page\.parent_id/g)?.length, 1);
 });
 
 test('read view renders real structure and escapes content', () => {
@@ -357,12 +482,13 @@ test('subpages can be added only while the page is active', () => {
 
 test('every write goes through the database function with the user session', () => {
   const actions = source('../app/admin/(app)/notes/actions.ts');
-  assert.equal(actions.match(/rpc\('mutate_organization_page'/g)?.length, 3);
+  assert.equal(actions.match(/rpc\('mutate_organization_page'/g)?.length, 4);
   assert.doesNotMatch(actions, /from\('organization_pages'\)/);
   assert.doesNotMatch(actions, /createAdminClient|SUPABASE_SERVICE_ROLE_KEY/);
   assert.match(actions, /parseBlocks\(input\.blocks\)/);
   assert.match(actions, /conflict: error\.code === '40001'/);
-  assert.equal(actions.match(/session\.status !== 'active'\) redirect\('\/admin\/login'\)/g)?.length, 3);
+  assert.equal(actions.match(/session\.status !== 'active'\) redirect\('\/admin\/login'\)/g)?.length, 4);
+  assert.match(actions, /if \(session\.status !== 'active'\) return \[\];/);
 });
 
 test('page routes validate ids and rely on row level security for privacy', () => {

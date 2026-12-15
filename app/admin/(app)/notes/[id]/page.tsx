@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getPage, listPages } from '../../../../../lib/admin/pages';
-import { PAGE_SCOPES, pageAncestors } from '../../../../../lib/admin/pages-input';
+import { moveTargets, PAGE_SCOPES, pageAncestors } from '../../../../../lib/admin/pages-input';
 import { formatDay } from '../../../../../lib/admin/staff-workload';
 import { isUuid } from '../../../../../lib/admin/task-input';
 import Topbar from '../../topbar';
-import { changePageArchive, savePage } from '../actions';
-import { PageArchiveButton } from '../page-forms';
+import { changePageArchive, duplicatePage, savePage } from '../actions';
+import { PageArchiveButton, PageDuplicateButton } from '../page-forms';
 import { PageContent, Subpages } from './page-content';
 import PageEditor from './page-editor';
 
@@ -42,7 +42,10 @@ export default async function PageDetail({ params }: { params: Params }) {
           <p className="micro-label">{PAGE_SCOPES[page.scope]}{page.scope === 'personal' ? ' · solo la ves tú' : ''}</p>
           <div className="page-meta-row">
             <p className="field-hint">Última edición: {formatDay(page.updated_at.slice(0, 10))}</p>
-            <PageArchiveButton action={changePageArchive} id={page.id} version={page.version} kind={archived ? 'restore' : 'archive'} title={page.title} />
+            <div className="page-meta-actions">
+              {archived ? null : <PageDuplicateButton action={duplicatePage} id={page.id} title={page.title} />}
+              <PageArchiveButton action={changePageArchive} id={page.id} version={page.version} kind={archived ? 'restore' : 'archive'} title={page.title} />
+            </div>
           </div>
         </header>
 
@@ -55,7 +58,7 @@ export default async function PageDetail({ params }: { params: Params }) {
             </article>
           </>
         ) : (
-          <PageEditor page={{ id: page.id, version: page.version, parent_id: page.parent_id, title: page.title, blocks: page.blocks }} save={savePage} />
+          <PageEditor page={{ id: page.id, version: page.version, parent_id: page.parent_id, title: page.title, blocks: page.blocks }} save={savePage} moveTargets={moveTargets(pages, page)} />
         )}
 
         <Subpages pages={children} parentId={page.id} canAdd={!archived} />

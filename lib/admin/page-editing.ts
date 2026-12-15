@@ -123,7 +123,7 @@ export function moveBlock(blocks: PageBlock[], id: string, offset: -1 | 1): Edit
 export const blocksToSave = (blocks: PageBlock[]): PageBlock[] =>
   blocks.length === 1 && blocks[0].type === 'paragraph' && blocks[0].text === '' ? [] : blocks;
 
-const MARKERS = { bold: '**', italic: '*', code: '`' } as const;
+const MARKERS = { bold: '**', italic: '*', code: '`', strike: '~~' } as const;
 export type InlineFormat = keyof typeof MARKERS | 'link';
 
 /** Ctrl+B, Ctrl+I, Ctrl+E and Ctrl+K: wraps the selection in markdown, or removes the marks if already there. */
@@ -149,3 +149,63 @@ export function formatSelection(blocks: PageBlock[], id: string, start: number, 
   if (outside) return done(text.slice(0, start - size) + selected + text.slice(end + size), start - size, end - size);
   return done(text.slice(0, start) + mark + selected + mark + text.slice(end), start + size, end + size);
 }
+
+/** Drag and drop: places a block right before or after another one. */
+export function moveBlockTo(blocks: PageBlock[], id: string, targetId: string, after: boolean): Edit {
+  const moving = blocks.find(block => block.id === id);
+  if (!moving || id === targetId || indexOf(blocks, targetId) < 0) return { blocks };
+  const rest = blocks.filter(block => block.id !== id);
+  const at = indexOf(rest, targetId) + (after ? 1 : 0);
+  const next = [...rest.slice(0, at), moving, ...rest.slice(at)];
+  return next.every((block, index) => block === blocks[index]) ? { blocks } : { blocks: next, focus: { id, at: -1 } };
+}
+
+/** Reads one pasted line the way markdown would: headings, lists, tasks, quotes and rules. */
+export function parsePastedLine(line: string): { type: BlockType; text: string; checked?: boolean } {
+  const text = line.trim();
+  if (/^(-{3,}|\*{3,}|_{3,})$/.test(text)) return { type: 'divider', text: '' };
+  const task = /^(?:[-*+] )?\[( |x|X)?\] (.*)$/.exec(text);
+  if (task) return { type: 'checklist', text: task[2], ...(task[1]?.toLowerCase() === 'x' ? { checked: true } : {}) };
+  const heading = /^(#{1,6}) (.*)$/.exec(text);
+  if (heading) return { type: heading[1].length === 1 ? 'heading1' : 'heading2', text: heading[2] };
+  const bullet = /^[-*+•] (.*)$/.exec(text);
+  if (bullet) return { type: 'bullet', text: bullet[1] };
+  const quote = /^> ?(.*)$/.exec(text);
+  if (quote) return { type: 'quote', text: quote[1] };
+  return { type: 'paragraph', text };
+}
+
+/**
+ * Pasting several lines makes one block per line instead of one long block. The first line joins
+ * the text before the caret and whatever followed the caret ends up after the last pasted line.
+ * Returns null for a single line, so the browser pastes it as usual.
+ */
+export function pasteLines(blocks: PageBlock[], id: string, start: number, end: number, pasted: string): Edit | null {
+  const index = indexOf(blocks, id);
+  const lines = pasted.replace(/\r\n?/g, '\n').split('\n').filter(line => line.trim() !== '');
+  if (index < 0 || lines.length < 2 || blocks[index].type === 'divider') return null;
+  const block = blocks[index];
+  const before = block.text.slice(0, start);
+  const after = block.text.slice(end);
+  const room = MAX_BLOCKS - blocks.length;
+  // Lines that do not fit as blocks stay together in the last one.
+  const kept = lines.length - 1 > room ? [...lines.slice(0, room), lines.slice(room).join('\n')] : lines;
+
+  const parsed = kept.map(parsePastedLine);
+  const emptyLine = block.type === 'paragraph' && before === '';
+  const first: PageBlock = emptyLine
+    ? { ...convertBlock(block, parsed[0].type, parsed[0].text), ...(parsed[0].checked ? { checked: true } : {}) }
+    : { ...block, text: before + kept[0].trim() };
+  const added = parsed.slice(1).map(line => ({ ...createBlock(line.type, line.text), ...(line.checked ? { checked: true } : {}) }));
+  const items = [first, ...added].map(item => item.text.length > MAX_BLOCK_TEXT ? { ...item, text: item.text.slice(0, MAX_BLOCK_TEXT) } : item);
+
+  let lastText = items.length - 1;
+  while (lastText > 0 && items[lastText].type === 'divider') lastText -= 1;
+  const tail = items[lastText];
+  const caret = tail.type === 'divider' ? 0 : tail.text.length;
+  if (tail.type !== 'divider') items[lastText] = { ...tail, text: (tail.text + after).slice(0, MAX_BLOCK_TEXT) };
+  return { blocks: replaceAt(blocks, index, ...items), focus: { id: tail.id, at: caret } };
+}
+
+/** Fresh ids for a copy of a note. */
+export const cloneBlocks = (blocks: PageBlock[]): PageBlock[] => blocks.map(block => ({ ...block, id: crypto.randomUUID() }));

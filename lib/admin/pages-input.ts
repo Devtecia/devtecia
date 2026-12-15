@@ -108,3 +108,55 @@ export function groupBlocks(blocks: PageBlock[]): BlockGroup[] {
   }
   return groups;
 }
+
+/** Ids of every page nested under the given one. */
+export function descendantIds(pages: Pick<PageSummary, 'id' | 'parent_id'>[], id: string): Set<string> {
+  const found = new Set<string>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const page of pages) {
+      if (page.parent_id && !found.has(page.id) && page.id !== id && (page.parent_id === id || found.has(page.parent_id))) { found.add(page.id); grew = true; }
+    }
+  }
+  return found;
+}
+
+export type MoveTarget = { id: string; title: string; depth: number };
+/** Where a note can be moved: active notes of the same kind, except itself and what hangs from it. */
+export function moveTargets(pages: PageSummary[], page: Pick<PageSummary, 'id' | 'scope'>): MoveTarget[] {
+  const blocked = descendantIds(pages, page.id);
+  const allowed = pages.filter(item => item.scope === page.scope && !item.archived_at && item.id !== page.id && !blocked.has(item.id));
+  const flat: MoveTarget[] = [];
+  const walk = (nodes: PageNode[], depth: number) => {
+    for (const node of nodes) { flat.push({ id: node.id, title: node.title, depth }); if (depth < 32) walk(node.children, depth + 1); }
+  };
+  walk(buildPageTree(allowed), 0);
+  return flat;
+}
+
+export type SearchHit = { id: string; title: string; scope: PageScope; snippet: string };
+const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+const stripMarks = (value: string) => value.replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').replace(/(\*\*|~~|`)/g, '').replace(/\s+/g, ' ').trim();
+
+/** Finds notes whose title or content has every word of the query. Title matches come first. */
+export function searchNotes(pages: Pick<OrganizationPage, 'id' | 'title' | 'scope' | 'blocks'>[], query: string, limit = 20): SearchHit[] {
+  const words = fold(query).split(/\s+/).filter(Boolean).slice(0, 8);
+  if (words.length === 0) return [];
+  const hits: (SearchHit & { rank: number })[] = [];
+  for (const page of pages) {
+    const title = fold(page.title);
+    const texts = (Array.isArray(page.blocks) ? page.blocks : []).map(block => typeof block?.text === 'string' ? block.text : '');
+    const body = fold(texts.join('\n'));
+    if (!words.every(word => title.includes(word) || body.includes(word))) continue;
+    const inTitle = words.every(word => title.includes(word));
+    const line = texts.find(text => words.some(word => fold(text).includes(word))) ?? texts.find(text => text.trim()) ?? '';
+    const clean = stripMarks(line);
+    // Only skip ahead when the match is far into the line, so short lines are shown whole.
+    const found = fold(clean).indexOf(words.find(word => fold(clean).includes(word)) ?? '');
+    const at = found > 80 ? found - 40 : 0;
+    const snippet = (at > 0 ? '…' : '') + clean.slice(at, at + 120) + (clean.length > at + 120 ? '…' : '');
+    hits.push({ id: page.id, title: page.title, scope: page.scope, snippet, rank: inTitle ? (title.startsWith(words[0]) ? 0 : 1) : 2 });
+  }
+  return hits.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title, 'es')).slice(0, limit).map(({ rank: _rank, ...hit }) => hit);
+}
