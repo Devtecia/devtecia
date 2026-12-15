@@ -6,7 +6,7 @@ import NotesNav from './notes-nav';
 export default async function NotesLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const pages = await listPages().catch(() => null);
   const active = (pages ?? []).filter(page => !page.archived_at)
-    .map(({ id, title, scope, parent_id }) => ({ id, title, scope, parent_id }));
+    .map(({ id, title, icon, scope, parent_id }) => ({ id, title, icon, scope, parent_id }));
   return (
     <div className="notes-shell">
       <NotesNav pages={active} failed={pages === null} search={findNotes} />

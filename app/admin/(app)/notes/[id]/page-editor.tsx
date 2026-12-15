@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
 import {
-  blocksToSave, changeText, ensureContent, formatSelection, joinWithPrevious, moveBlock, moveBlockTo, pasteLines, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
+  blocksToSave, changeText, ensureContent, formatSelection, hiddenBlocks, indentBlock, joinWithPrevious, moveBlock, moveBlockTo, normalizeIndents, numberBlocks, pasteLines, removeBlock,
+  setBlockType, slashOptions, slashQuery, splitBlock,
   type Edit, type Focus, type InlineFormat,
 } from '../../../../../lib/admin/page-editing';
 import { BLOCK_TYPES, MAX_BLOCK_TEXT, MAX_TITLE, type BlockType, type MoveTarget, type PageBlock } from '../../../../../lib/admin/pages-input';
@@ -10,8 +11,8 @@ import type { SavePageResult } from '../actions';
 import { InlineText } from '../inline-text';
 
 type Props = {
-  page: { id: string; version: number; parent_id: string | null; title: string; blocks: PageBlock[] };
-  save: (input: { pageId: string; version: number; parentId: string | null; title: string; blocks: unknown }) => Promise<SavePageResult>;
+  page: { id: string; version: number; parent_id: string | null; title: string; icon?: string | null; blocks: PageBlock[] };
+  save: (input: { pageId: string; version: number; parentId: string | null; title: string; icon: string | null; blocks: unknown }) => Promise<SavePageResult>;
   /** Milliseconds of quiet before changes are saved. */
   autosaveDelay?: number;
   /** Notes this one can be moved into. Omit to hide the move control. */
@@ -20,9 +21,12 @@ type Props = {
 type Status = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 
 const PLACEHOLDERS: Record<BlockType, string> = {
-  paragraph: 'Escribe, o pulsa / para elegir un bloque', heading1: 'Título', heading2: 'Subtítulo', bullet: 'Lista',
-  checklist: 'Por hacer', quote: 'Cita', divider: '',
+  paragraph: 'Escribe, o pulsa / para elegir un bloque', heading1: 'Título', heading2: 'Subtítulo', heading3: 'Título pequeño', bullet: 'Lista',
+  numbered: 'Lista', checklist: 'Por hacer', toggle: 'Desplegable', quote: 'Cita', callout: 'Algo que destacar', code: 'Código', divider: '',
 };
+const ICONS = ['📌', '📝', '📄', '📚', '📁', '🗂️', '✅', '🎯', '💡', '🚀', '⭐', '🔥', '⚙️', '🛠️', '🧩', '🔒', '🔑', '💰', '🧾', '📊', '📈', '📅', '⏰', '📣',
+  '💬', '👥', '🤝', '🧑‍💻', '🎨', '🖥️', '📱', '🌐', '🛒', '📦', '🚚', '🏠', '🎓', '❓', '⚠️', '❤️'];
+const TOGGLES_KEY = 'devtecia.notes.toggles';
 const FORMAT_KEYS: Record<string, InlineFormat> = { b: 'bold', i: 'italic', e: 'code', k: 'link' };
 const TOOLBAR: { format: InlineFormat; label: string; mark: string }[] = [
   { format: 'bold', label: 'Negrita', mark: 'B' }, { format: 'italic', label: 'Cursiva', mark: 'I' }, { format: 'strike', label: 'Tachado', mark: 'S' },
@@ -41,14 +45,18 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
   const [menuId, setMenuId] = useState<string | null>(null);
   const [slash, setSlash] = useState<{ id: string; index: number; closed?: boolean } | null>(null);
   const [parentId, setParentId] = useState(page.parent_id);
+  const [icon, setIcon] = useState<string | null>(page.icon ?? null);
+  const [picking, setPicking] = useState(false);
+  // Which toggles are closed is a personal view of the note, so it stays on this device.
+  const [closed, setClosed] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
   const [selection, setSelection] = useState<{ id: string; start: number; end: number } | null>(null);
   const [drag, setDrag] = useState<{ id: string; over?: string; after?: boolean } | null>(null);
 
   const listRef = useRef<HTMLOListElement>(null);
   const focusRef = useRef<Focus | null>(null);
-  const latest = useRef({ title, blocks, parentId });
-  latest.current = { title, blocks, parentId };
+  const latest = useRef({ title, blocks, parentId, icon });
+  latest.current = { title, blocks, parentId, icon };
   // Undo history of the blocks. A burst of typing in one block counts as a single step.
   const history = useRef<{ past: PageBlock[][]; future: PageBlock[][]; key: string; at: number }>({ past: [], future: [], key: '', at: 0 });
   // The stored version only advances with this editor's own saves. Taking it from refreshed props
@@ -65,7 +73,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
     setStatus('saving');
     let outcome: SavePageResult;
     try {
-      outcome = await save({ pageId: page.id, version: version.current, parentId: snapshot.parentId, title: snapshot.title, blocks: blocksToSave(snapshot.blocks) });
+      outcome = await save({ pageId: page.id, version: version.current, parentId: snapshot.parentId, title: snapshot.title, icon: snapshot.icon, blocks: blocksToSave(snapshot.blocks) });
     } catch {
       outcome = { ok: false, message: 'No pudimos guardar. Revisa tu conexión.' };
     }
@@ -78,7 +86,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
     }
     version.current += 1;
     setError('');
-    const changedMeanwhile = again.current || latest.current.title !== snapshot.title || latest.current.blocks !== snapshot.blocks || latest.current.parentId !== snapshot.parentId;
+    const changedMeanwhile = again.current || latest.current.title !== snapshot.title || latest.current.blocks !== snapshot.blocks || latest.current.parentId !== snapshot.parentId || latest.current.icon !== snapshot.icon;
     again.current = false;
     if (changedMeanwhile) void persist(); else setStatus('saved');
   }, [page.id, save]);
@@ -88,7 +96,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
     if (status !== 'dirty') return;
     const timer = setTimeout(() => { void persist(); }, autosaveDelay);
     return () => clearTimeout(timer);
-  }, [status, title, blocks, parentId, autosaveDelay, persist]);
+  }, [status, title, blocks, parentId, icon, autosaveDelay, persist]);
 
   // Warn before leaving while something is not stored yet.
   useEffect(() => {
@@ -113,6 +121,22 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
     }
   }, [blocks]);
 
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(TOGGLES_KEY) ?? '[]');
+      if (Array.isArray(stored)) setClosed(new Set(stored.filter(item => typeof item === 'string')));
+    } catch { /* Storage can be unavailable; toggles simply start open. */ }
+  }, []);
+  const flip = (id: string) => {
+    const next = new Set(closed);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setClosed(next);
+    try { window.localStorage.setItem(TOGGLES_KEY, JSON.stringify([...next].slice(-500))); } catch { /* Not saved; fine. */ }
+  };
+  const hidden = useMemo(() => hiddenBlocks(blocks, closed), [blocks, closed]);
+  const numbers = useMemo(() => numberBlocks(blocks), [blocks]);
+  const shown = useMemo(() => blocks.filter(block => !hidden.has(block.id)), [blocks, hidden]);
+
   // Close the block menu when clicking elsewhere.
   useEffect(() => {
     if (!menuId) return;
@@ -126,14 +150,15 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
   const apply = (edit: Edit | null, typingKey = '') => {
     if (!edit) return;
     if (edit.focus) focusRef.current = edit.focus;
-    if (edit.blocks !== blocks) {
+    const next = edit.blocks === blocks ? blocks : normalizeIndents(edit.blocks);
+    if (next !== blocks) {
       const log = history.current;
       const now = Date.now();
       if (!typingKey || typingKey !== log.key || now - log.at > TYPING_PAUSE) log.past = [...log.past.slice(-HISTORY_LIMIT + 1), blocks];
       log.future = [];
       log.key = typingKey;
       log.at = now;
-      setBlocks(edit.blocks);
+      setBlocks(next);
       touch();
     }
     else if (edit.focus) setBlocks([...blocks]);
@@ -194,15 +219,37 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
       if (event.key === 'Escape') { event.preventDefault(); setSlash({ ...slash!, closed: true }); return; }
     }
 
-    if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); apply(splitBlock(blocks, block.id, start)); return; }
+    if (event.key === 'Tab' && !command && !event.altKey) {
+      event.preventDefault();
+      if (block.type === 'code' && area) {
+        // Inside code Tab types two spaces; nesting a code block is done from its menu.
+        if (!event.shiftKey) apply({ blocks: blocks.map(item => item.id === block.id ? { ...item, text: `${item.text.slice(0, start)}  ${item.text.slice(end)}` } : item), focus: { id: block.id, at: start + 2 } }, `text:${block.id}`);
+        return;
+      }
+      apply({ ...indentBlock(blocks, block.id, event.shiftKey ? -1 : 1), focus: { id: block.id, at: start, end } });
+      return;
+    }
+    if (event.key === 'Enter' && block.type === 'code' && !command) return;
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      if (block.type === 'toggle' && closed.has(block.id) && block.text === '') flip(block.id);
+      apply(splitBlock(blocks, block.id, start, { toggleClosed: closed.has(block.id) }));
+      return;
+    }
     if (event.key === 'Backspace' && start === 0 && end === 0) {
       const edit = joinWithPrevious(blocks, block.id);
       if (edit) { event.preventDefault(); apply(edit); }
       return;
     }
     if (event.key === 'Delete' && block.type === 'divider') { event.preventDefault(); apply(removeBlock(blocks, block.id)); return; }
-    if (event.key === 'ArrowUp' && start === 0 && end === 0 && index > 0) { event.preventDefault(); focusBlock(blocks[index - 1].id, -1); return; }
-    if (event.key === 'ArrowDown' && (!area || (start === area.value.length && end === start)) && index < blocks.length - 1) { event.preventDefault(); focusBlock(blocks[index + 1].id, 0); }
+    // Arrows walk through what is on screen, skipping blocks folded inside a closed toggle.
+    const place = shown.findIndex(item => item.id === block.id);
+    if (event.key === 'ArrowUp' && start === 0 && end === 0 && place > 0) { event.preventDefault(); focusBlock(shown[place - 1].id, -1); return; }
+    if (event.key === 'ArrowDown' && (!area || (start === area.value.length && end === start))) {
+      if (place < shown.length - 1) { event.preventDefault(); focusBlock(shown[place + 1].id, 0); }
+      // Code keeps Enter for itself, so the down arrow is the way out of a code block at the end of the note.
+      else if (block.type === 'code') { event.preventDefault(); apply(splitBlock(blocks, block.id, 0)); }
+    }
   };
 
   const onText = (block: PageBlock, text: string) => {
@@ -226,6 +273,10 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
   return (
     <div className="panel page-editor">
       <div className="page-editor-head">
+        <button className="page-icon" type="button" data-empty={icon ? undefined : true} aria-haspopup="dialog" aria-expanded={picking}
+          aria-label={icon ? `Ícono de la nota: ${icon}. Cambiar` : 'Agregar un ícono a la nota'} title={icon ? 'Cambiar ícono' : 'Agregar ícono'} onClick={() => setPicking(!picking)}>
+          <span aria-hidden="true">{icon ?? '☺'}</span>
+        </button>
         <label htmlFor="page-editor-title" className="visually-hidden">Título de la nota</label>
         <input id="page-editor-title" className="page-editor-title" value={title} maxLength={MAX_TITLE} autoComplete="off" placeholder="Sin título"
           onChange={event => { setTitle(event.target.value); touch(); }}
@@ -238,6 +289,21 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
           <button className="button button--small page-editor-move" type="button" aria-haspopup="dialog" aria-expanded={moving} onClick={() => setMoving(!moving)}>Mover</button>
         ) : null}
       </div>
+
+      {picking ? (
+        <div className="page-icons" role="dialog" aria-label="Elegir ícono" onKeyDown={event => { if (event.key === 'Escape') setPicking(false); }}>
+          <div className="page-icons-grid">
+            {ICONS.map((item, index) => (
+              <button key={item} type="button" aria-label={`Usar ${item}`} aria-pressed={icon === item} autoFocus={index === 0}
+                onClick={() => { setPicking(false); if (icon !== item) { setIcon(item); touch(); } }}>{item}</button>
+            ))}
+          </div>
+          <div className="page-icons-foot">
+            {icon ? <button className="button button--small" type="button" onClick={() => { setPicking(false); setIcon(null); touch(); }}>Quitar ícono</button> : null}
+            <button className="button button--small" type="button" onClick={() => setPicking(false)}>Cerrar</button>
+          </div>
+        </div>
+      ) : null}
 
       {moving && moveTargets ? (
         <div className="page-move" role="dialog" aria-label="Mover esta nota" onKeyDown={event => { if (event.key === 'Escape') setMoving(false); }}>
@@ -265,11 +331,14 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
 
       <ol className="page-blocks" ref={listRef}>
         {blocks.map((block, index) => {
+          if (hidden.has(block.id)) return null;
           const position = `bloque ${index + 1}`;
+          const folded = block.type === 'toggle' && closed.has(block.id);
           const options = slash?.id === block.id && !slash.closed ? slashOptions(slashQuery(block.text) ?? '') : [];
           const active = options.length ? Math.min(slash!.index, options.length - 1) : -1;
           return (
             <li key={block.id} className={`page-block page-block--${block.type}`} data-checked={block.type === 'checklist' ? block.checked === true : undefined}
+              style={block.indent ? { '--indent': block.indent } as CSSProperties : undefined}
               data-dragging={drag?.id === block.id || undefined} data-drop={drag?.over === block.id && drag.id !== block.id ? (drag.after ? 'after' : 'before') : undefined}
               onDragOver={event => {
                 if (!drag) return;
@@ -298,12 +367,20 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
                   <input type="checkbox" checked={block.checked === true} aria-label={`Marcar como hecho, ${position}`}
                     onChange={event => apply({ blocks: blocks.map(item => item.id === block.id ? { ...item, checked: event.target.checked } : item) })} />
                 ) : null}
+                {block.type === 'numbered' ? <span className="page-block-mark" aria-hidden="true">{numbers.get(block.id)}.</span> : null}
+                {block.type === 'callout' ? <span className="page-block-mark" aria-hidden="true">💡</span> : null}
+                {block.type === 'toggle' ? (
+                  <button className="page-block-toggle" type="button" aria-expanded={!folded} aria-label={`${folded ? 'Desplegar' : 'Plegar'} ${position}`} onClick={() => flip(block.id)}>
+                    <span aria-hidden="true">{folded ? '▸' : '▾'}</span>
+                  </button>
+                ) : null}
                 {block.type === 'divider' ? (
                   <div id={`block-${block.id}`} className="page-block-divider" role="separator" tabIndex={0} aria-label={`Separador, ${position}. Suprimir para quitarlo.`}
                     onKeyDown={event => onKeyDown(event, block, index)}><hr /></div>
                 ) : (
                   <div className="page-block-text">
                   <textarea id={`block-${block.id}`} value={block.text} rows={1} maxLength={MAX_BLOCK_TEXT} placeholder={PLACEHOLDERS[block.type]}
+                    spellCheck={block.type === 'code' ? false : undefined}
                     aria-label={`${BLOCK_TYPES[block.type]}, ${position}`} aria-autocomplete={options.length ? 'list' : undefined}
                     aria-controls={options.length ? `slash-${block.id}` : undefined} aria-activedescendant={options.length ? `slash-${block.id}-${options[active].type}` : undefined}
                     onChange={event => onText(block, event.target.value)}
@@ -319,12 +396,12 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
                     }}
                     onBlur={() => { setSelection(null); if (slash?.id === block.id) setSlash({ ...slash, closed: true }); }} />
                     {/* Formatted view shown while the block is not being edited; the text area holds the markdown. */}
-                    <div className="page-block-preview" aria-hidden="true"><InlineText text={block.text} focusable={false} /></div>
+                    {block.type === 'code' ? null : <div className="page-block-preview" aria-hidden="true"><InlineText text={block.text} focusable={false} /></div>}
                   </div>
                 )}
               </div>
 
-              {selection?.id === block.id ? (
+              {selection?.id === block.id && block.type !== 'code' ? (
                 <div className="page-format" role="toolbar" aria-label="Formato del texto seleccionado">
                   {TOOLBAR.map(item => (
                     // Mouse down is cancelled so the text keeps its selection while the button is used.
@@ -356,6 +433,8 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
                       onClick={() => { setMenuId(null); apply(setBlockType(blocks, block.id, type)); }}>{BLOCK_TYPES[type]}</button>
                   ))}
                   <hr />
+                  <button type="button" role="menuitem" disabled={indentBlock(blocks, block.id, 1).blocks === blocks} onClick={() => { setMenuId(null); apply(indentBlock(blocks, block.id, 1)); }}>Meter un nivel</button>
+                  <button type="button" role="menuitem" disabled={!block.indent} onClick={() => { setMenuId(null); apply(indentBlock(blocks, block.id, -1)); }}>Sacar un nivel</button>
                   <button type="button" role="menuitem" disabled={index === 0} onClick={() => { setMenuId(null); apply(moveBlock(blocks, block.id, -1)); }}>Subir</button>
                   <button type="button" role="menuitem" disabled={index === blocks.length - 1} onClick={() => { setMenuId(null); apply(moveBlock(blocks, block.id, 1)); }}>Bajar</button>
                   <button type="button" role="menuitem" className="page-block-menu-danger" onClick={() => { setMenuId(null); apply(removeBlock(blocks, block.id)); }}>Eliminar</button>
@@ -373,7 +452,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
       }} />
 
       <p className="field-hint page-editor-help">
-        Enter crea una línea nueva y <kbd>/</kbd> abre los tipos de bloque. Atajos al empezar una línea: <kbd>#</kbd> título, <kbd>##</kbd> subtítulo, <kbd>-</kbd> lista, <kbd>[]</kbd> tarea, <kbd>&gt;</kbd> cita, <kbd>---</kbd> separador. Dentro del texto: <kbd>**negrita**</kbd>, <kbd>*cursiva*</kbd>, <kbd>`código`</kbd>, <kbd>~~tachado~~</kbd> y <kbd>[texto](enlace)</kbd>, o selecciona el texto para ver la barra de formato. Ctrl+Z deshace.
+        Enter crea una línea nueva, <kbd>/</kbd> abre los tipos de bloque y <kbd>Tab</kbd> mete la línea un nivel. Atajos al empezar una línea: <kbd>#</kbd> título, <kbd>-</kbd> lista, <kbd>1.</kbd> numerada, <kbd>[]</kbd> tarea, <kbd>&gt;&gt;</kbd> desplegable, <kbd>&gt;</kbd> cita, <kbd>!</kbd> destacado, <kbd>```</kbd> código, <kbd>---</kbd> separador. Dentro del texto: <kbd>**negrita**</kbd>, <kbd>*cursiva*</kbd>, <kbd>`código`</kbd>, <kbd>~~tachado~~</kbd> y <kbd>[texto](enlace)</kbd>, o selecciona el texto para ver la barra de formato. Ctrl+Z deshace.
       </p>
     </div>
   );

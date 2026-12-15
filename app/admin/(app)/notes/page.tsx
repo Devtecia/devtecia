@@ -43,7 +43,7 @@ export default async function PagesIndex({ searchParams }: { searchParams: Promi
                 {[...active].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 10).map(page => (
                   <li key={page.id}>
                     <span>
-                      <a href={`/admin/notes/${page.id}`}>{page.title}</a>
+                      <a href={`/admin/notes/${page.id}`}>{page.icon ? `${page.icon} ` : ''}{page.title}</a>
                       <small>{page.scope === 'personal' ? 'Personal' : 'Compartida'} · {formatDay(page.updated_at.slice(0, 10))}</small>
                     </span>
                   </li>

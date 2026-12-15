@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { cloneBlocks } from '../../../../lib/admin/page-editing';
 import { getPage, listPagesForSearch } from '../../../../lib/admin/pages';
-import { isPageScope, MAX_TITLE, pageErrorMessage, parseBlocks, parseTitle, searchNotes, type SearchHit } from '../../../../lib/admin/pages-input';
+import { isPageScope, MAX_TITLE, pageErrorMessage, parseBlocks, parseIcon, parseTitle, searchNotes, type SearchHit } from '../../../../lib/admin/pages-input';
 import { getAdminSession } from '../../../../lib/admin/session';
 import { isUuid } from '../../../../lib/admin/task-input';
 import { createClient } from '../../../../lib/supabase/server';
@@ -40,7 +40,7 @@ export async function createPage(_previous: NewPageState, formData: FormData): P
   redirect(`/admin/notes/${id}`);
 }
 
-export async function savePage(input: { pageId: string; version: number; parentId: string | null; title: string; blocks: unknown }): Promise<SavePageResult> {
+export async function savePage(input: { pageId: string; version: number; parentId: string | null; title: string; icon?: string | null; blocks: unknown }): Promise<SavePageResult> {
   if (!input || !isUuid(input.pageId) || !isVersion(input.version) || (input.parentId !== null && !isUuid(input.parentId))) {
     return { ok: false, message: 'No pudimos identificar la nota. Recarga e intenta de nuevo.' };
   }
@@ -48,13 +48,15 @@ export async function savePage(input: { pageId: string; version: number; parentI
   if (!title.ok) return { ok: false, message: title.message };
   const blocks = parseBlocks(input.blocks);
   if (!blocks.ok) return { ok: false, message: blocks.message };
+  const icon = parseIcon(input.icon);
+  if (!icon.ok) return { ok: false, message: icon.message };
 
   const session = await getAdminSession();
   if (session.status !== 'active') redirect('/admin/login');
 
   const supabase = await createClient();
   const { error } = await supabase.rpc('mutate_organization_page', {
-    p_input: { kind: 'update', pageId: input.pageId, version: input.version, parentId: input.parentId, title: title.value, blocks: blocks.value },
+    p_input: { kind: 'update', pageId: input.pageId, version: input.version, parentId: input.parentId, title: title.value, icon: icon.value, blocks: blocks.value },
   });
   if (error) return { ok: false, message: pageErrorMessage(error.code), conflict: error.code === '40001' };
 
@@ -100,7 +102,7 @@ export async function duplicatePage(_previous: PageActionState, formData: FormDa
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc('mutate_organization_page', {
-    p_input: { kind: 'create', scope: page.scope, parentId: page.parent_id, title: `Copia de ${page.title}`.slice(0, MAX_TITLE), blocks: blocks.value },
+    p_input: { kind: 'create', scope: page.scope, parentId: page.parent_id, title: `Copia de ${page.title}`.slice(0, MAX_TITLE), icon: page.icon, blocks: blocks.value },
   });
   const copy = (data as { id?: unknown } | null)?.id;
   if (error || !isUuid(copy)) return { message: pageErrorMessage(error?.code) };

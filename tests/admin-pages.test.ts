@@ -12,10 +12,10 @@ import { ArchivedPages, PageTree } from '../app/admin/(app)/notes/page-tree';
 import { InlineText } from '../app/admin/(app)/notes/inline-text';
 import { hasInlineFormat, parseInline, safeHref } from '../lib/admin/inline-markdown';
 import {
-  blocksToSave, changeText, cloneBlocks, ensureContent, formatSelection, joinWithPrevious, moveBlockTo, parsePastedLine, pasteLines, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
+  blocksToSave, changeText, cloneBlocks, ensureContent, formatSelection, hiddenBlocks, indentBlock, joinWithPrevious, moveBlockTo, normalizeIndents, numberBlocks, parsePasted, parsePastedLine, pasteLines, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
 } from '../lib/admin/page-editing';
 import {
-  buildPageTree, descendantIds, groupBlocks, isPageScope, moveTargets, pageAncestors, searchNotes, pageErrorMessage, parseBlocks, parseTitle,
+  buildPageTree, descendantIds, isPageScope, moveTargets, pageAncestors, parseIcon, searchNotes, pageErrorMessage, parseBlocks, parseTitle,
   type PageBlock, type PageSummary,
 } from '../lib/admin/pages-input';
 
@@ -23,7 +23,7 @@ const sql = readFileSync(new URL('../supabase/migrations/0006_organization_works
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const page = (n: number, overrides: Partial<PageSummary> = {}): PageSummary => ({
-  id: id(n), scope: 'shared', owner_id: null, parent_id: null, title: `Nota ${n}`, version: 1, archived_at: null, updated_at: '2026-12-15T10:00:00Z', ...overrides,
+  id: id(n), scope: 'shared', owner_id: null, parent_id: null, title: `Nota ${n}`, icon: null, version: 1, archived_at: null, updated_at: '2026-12-15T10:00:00Z', ...overrides,
 });
 const block = (n: number, type: PageBlock['type'], text = '', extra: Partial<PageBlock> = {}): PageBlock => ({ id: id(n), type, text, ...extra });
 const noop = async () => ({});
@@ -108,11 +108,6 @@ test('builds breadcrumbs and survives a broken parent chain', () => {
   assert.deepEqual(pageAncestors(pages, id(42)), []);
 });
 
-test('groups consecutive list items', () => {
-  const groups = groupBlocks([block(1, 'bullet', 'a'), block(2, 'bullet', 'b'), block(3, 'paragraph', 'c'), block(4, 'checklist', 'd', { checked: true }), block(5, 'bullet', 'e')]);
-  assert.deepEqual(groups.map(group => group.kind === 'block' ? 'block' : `${group.kind}:${group.blocks.length}`), ['bullets:2', 'block', 'checklist:1', 'bullets:1']);
-});
-
 // --- Interface ---
 
 test('everyone sees the notes entry in the sidebar', () => {
@@ -164,6 +159,7 @@ test('editor shows the content inline with no type pickers in the way', () => {
   assert.match(html, /role="separator"[^>]*aria-label="Separador, bloque 3/);
   assert.match(html, /aria-label="Texto, bloque 4"/);
   assert.equal(html.match(/aria-label="Opciones del bloque \d" aria-haspopup="menu" aria-expanded="false"/g)?.length, 4);
+  assert.match(html, /aria-label="Agregar un ícono a la nota"/);
   assert.doesNotMatch(html, /<select|role="menu"|role="listbox"/);
   assert.match(html, /role="status"[^>]*>Guardado</);
   assert.match(html, /<kbd>\/<\/kbd> abre los tipos de bloque/);
@@ -189,7 +185,12 @@ test('shortcuts at the start of a plain line pick the block type', () => {
   assert.deepEqual(matchShortcut('[X] x'), { type: 'checklist', text: 'x', checked: true });
   assert.deepEqual(matchShortcut('> cita'), { type: 'quote', text: 'cita' });
   assert.deepEqual(matchShortcut('---'), { type: 'divider', text: '' });
-  for (const value of ['#Hola', '-uno', 'a # b', '--', '### x', '']) assert.equal(matchShortcut(value), null, value);
+  assert.deepEqual(matchShortcut('### x'), { type: 'heading3', text: 'x' });
+  assert.deepEqual(matchShortcut('1. uno'), { type: 'numbered', text: 'uno' });
+  assert.deepEqual(matchShortcut('>> más'), { type: 'toggle', text: 'más' });
+  assert.deepEqual(matchShortcut('! ojo'), { type: 'callout', text: 'ojo' });
+  assert.deepEqual(matchShortcut('```'), { type: 'code', text: '' });
+  for (const value of ['#Hola', '-uno', 'a # b', '--', '#### x', '2. dos', '!ojo', '``', '']) assert.equal(matchShortcut(value), null, value);
 });
 
 test('typing a shortcut converts only plain lines', () => {
@@ -209,8 +210,8 @@ test('slash lists block types and filters without accents', () => {
   assert.equal(slashQuery('/'), '');
   assert.equal(slashQuery('/sub'), 'sub');
   for (const value of ['', 'a/', '/a b', '//', ' /']) assert.equal(slashQuery(value), null, value);
-  assert.equal(slashOptions('').length, 7);
-  assert.deepEqual(slashOptions('titu').map(option => option.type), ['heading1', 'heading2']);
+  assert.equal(slashOptions('').length, 12);
+  assert.deepEqual(slashOptions('titu').map(option => option.type), ['heading1', 'heading2', 'heading3']);
   assert.deepEqual(slashOptions('VIÑ').map(option => option.type), ['bullet']);
   assert.deepEqual(slashOptions('quote').map(option => option.type), ['quote']);
   assert.deepEqual(slashOptions('zzz'), []);
@@ -325,21 +326,26 @@ test('the editor shows formatted text and the archived view renders it too', () 
   assert.match(editor, /<textarea[^>]*>Pago \*\*doble\*\*<\/textarea>/);
   assert.match(editor, /<div class="page-block-preview" aria-hidden="true">Pago <strong>doble<\/strong><\/div>/);
   const read = renderToStaticMarkup(createElement(PageContent, { blocks: [block(1, 'heading1', 'Plan **2027**'), block(2, 'bullet', 'ver [doc](https://x.co)')] }));
-  assert.match(read, /<h2>Plan <strong>2027<\/strong><\/h2><ul><li>ver <a href="https:\/\/x\.co\/"/);
+  assert.match(read, /<h2[^>]*>Plan <strong>2027<\/strong><\/h2>[\s\S]*ver <a href="https:\/\/x\.co\/"/);
 });
 
 // --- Paste, drag, move, search and the tree ---
 
 test('reads pasted lines as markdown', () => {
   assert.deepEqual(parsePastedLine('  # Plan  '), { type: 'heading1', text: 'Plan' });
-  assert.deepEqual(parsePastedLine('### Detalle'), { type: 'heading2', text: 'Detalle' });
+  assert.deepEqual(parsePastedLine('## Detalle'), { type: 'heading2', text: 'Detalle' });
+  assert.deepEqual(parsePastedLine('#### Detalle'), { type: 'heading3', text: 'Detalle' });
   assert.deepEqual(parsePastedLine('- uno'), { type: 'bullet', text: 'uno' });
   assert.deepEqual(parsePastedLine('• uno'), { type: 'bullet', text: 'uno' });
   assert.deepEqual(parsePastedLine('- [x] hecho'), { type: 'checklist', text: 'hecho', checked: true });
   assert.deepEqual(parsePastedLine('[ ] pendiente'), { type: 'checklist', text: 'pendiente' });
   assert.deepEqual(parsePastedLine('> cita'), { type: 'quote', text: 'cita' });
   assert.deepEqual(parsePastedLine('***'), { type: 'divider', text: '' });
-  assert.deepEqual(parsePastedLine('1. primero'), { type: 'paragraph', text: '1. primero' });
+  assert.deepEqual(parsePastedLine('12) primero'), { type: 'numbered', text: 'primero' });
+  assert.deepEqual(parsePastedLine('    - hondo'), { type: 'bullet', text: 'hondo', indent: 2 });
+  assert.deepEqual(parsePastedLine('\t1. uno'), { type: 'numbered', text: 'uno', indent: 1 });
+  assert.deepEqual(parsePastedLine('                    - tope'), { type: 'bullet', text: 'tope', indent: 6 });
+  assert.deepEqual(parsePastedLine('  texto corrido'), { type: 'paragraph', text: 'texto corrido' });
   assert.deepEqual(parsePastedLine('-sin espacio'), { type: 'paragraph', text: '-sin espacio' });
 });
 
@@ -400,18 +406,19 @@ test('a note can move only to notes of its kind that are not inside it', () => {
 
 test('search matches every word in title or content, without accents, titles first', () => {
   const notes = [
-    { id: id(1), title: 'Cobro a clientes', scope: 'shared' as const, blocks: [block(1, 'paragraph', 'Anticipo del **50 %** al iniciar')] },
-    { id: id(2), title: 'Onboarding', scope: 'shared' as const, blocks: [block(2, 'paragraph', 'El cobro del primer mes va en la [guía](https://x.co) de facturación')] },
-    { id: id(3), title: 'Ideas', scope: 'personal' as const, blocks: [] },
+    { id: id(1), title: 'Cobro a clientes', icon: '🧾', scope: 'shared' as const, blocks: [block(1, 'paragraph', 'Anticipo del **50 %** al iniciar')] },
+    { id: id(2), title: 'Onboarding', icon: null, scope: 'shared' as const, blocks: [block(2, 'paragraph', 'El cobro del primer mes va en la [guía](https://x.co) de facturación')] },
+    { id: id(3), title: 'Ideas', icon: null, scope: 'personal' as const, blocks: [] },
   ];
   assert.deepEqual(searchNotes(notes, 'cobro').map(hit => hit.id), [id(1), id(2)]);
   assert.deepEqual(searchNotes(notes, 'FACTURACION guia').map(hit => hit.id), [id(2)]);
   assert.equal(searchNotes(notes, 'facturación')[0].snippet, 'El cobro del primer mes va en la guía de facturación');
   assert.equal(searchNotes(notes, 'anticipo')[0].snippet, 'Anticipo del 50 % al iniciar');
-  assert.deepEqual(searchNotes(notes, 'ideas')[0], { id: id(3), title: 'Ideas', scope: 'personal', snippet: '' });
+  assert.deepEqual(searchNotes(notes, 'ideas')[0], { id: id(3), title: 'Ideas', icon: null, scope: 'personal', snippet: '' });
+  assert.equal(searchNotes(notes, 'anticipo')[0].icon, '🧾');
   assert.deepEqual(searchNotes(notes, 'cobro inexistente'), []);
   assert.deepEqual(searchNotes(notes, '   '), []);
-  assert.equal(searchNotes([{ id: id(4), title: 'Rara', scope: 'shared', blocks: null as never }], 'rara').length, 1);
+  assert.equal(searchNotes([{ id: id(4), title: 'Rara', icon: null, scope: 'shared', blocks: null as never }], 'rara').length, 1);
 });
 
 test('the tree shows both kinds of notes and opens the path to the current one', () => {
@@ -451,6 +458,116 @@ test('search and duplicate run with the user session and respect row level secur
   assert.match(editor, /parentId: snapshot\.parentId/);
 });
 
+// --- Nesting, numbering, toggles, code and icons ---
+
+const shape = (blocks: PageBlock[]) => blocks.map(item => `${item.type}:${item.text}:${item.indent ?? 0}`);
+
+test('accepts the new block types and a nesting level, and refuses bad ones', () => {
+  const parsed = parseBlocks([{ id: id(1), type: 'numbered', text: 'a', indent: 2 }, { id: id(2), type: 'code', text: 'x', indent: 0 }, { id: id(3), type: 'checklist', text: 't', checked: true, indent: 6 }]);
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.value, [{ id: id(1), type: 'numbered', text: 'a', indent: 2 }, { id: id(2), type: 'code', text: 'x' }, { id: id(3), type: 'checklist', text: 't', checked: true, indent: 6 }]);
+  for (const indent of [7, -1, 1.5, '2', null]) assert.equal(parseBlocks([{ id: id(1), type: 'paragraph', text: '', indent }]).ok, false, String(indent));
+  for (const type of ['heading3', 'toggle', 'callout']) assert.equal(parseBlocks([{ id: id(1), type, text: '' }]).ok, true, type);
+});
+
+test('an icon is one short emoji or nothing', () => {
+  assert.deepEqual(parseIcon('🚀'), { ok: true, value: '🚀' });
+  assert.deepEqual(parseIcon('🧑‍💻'), { ok: true, value: '🧑‍💻' });
+  for (const empty of [null, undefined, '']) assert.deepEqual(parseIcon(empty), { ok: true, value: null });
+  for (const bad of ['123456789', ' 🚀', '<b>', 'a b', '"', 5, {}, '\u0000']) assert.equal(parseIcon(bad).ok, false, String(bad));
+});
+
+test('Tab nests a block with what hangs from it, never more than one level past the block above', () => {
+  const list = [block(1, 'bullet', 'a'), block(2, 'bullet', 'b'), block(3, 'bullet', 'c', { indent: 1 }), block(4, 'paragraph', 'd')];
+  assert.deepEqual(shape(indentBlock(list, id(2), 1).blocks), ['bullet:a:0', 'bullet:b:1', 'bullet:c:2', 'paragraph:d:0']);
+  assert.equal(indentBlock(list, id(1), 1).blocks, list);
+  assert.equal(indentBlock(list, id(3), 1).blocks, list);
+  assert.deepEqual(shape(indentBlock(list, id(3), -1).blocks), ['bullet:a:0', 'bullet:b:0', 'bullet:c:0', 'paragraph:d:0']);
+  assert.equal(indentBlock(list, id(4), -1).blocks, list);
+  assert.equal('indent' in indentBlock(list, id(3), -1).blocks[2], false);
+  let deep = [block(0, 'paragraph', 'x'), ...Array.from({ length: 8 }, (_, n) => block(n + 1, 'paragraph', 'x'))];
+  for (let n = 1; n <= 8; n += 1) for (let times = 0; times < 8; times += 1) deep = indentBlock(deep, id(n), 1).blocks;
+  assert.deepEqual(deep.map(item => item.indent ?? 0), [0, 1, 2, 3, 4, 5, 6, 6, 6]);
+});
+
+test('indents are repaired after moving blocks around', () => {
+  const broken = [block(1, 'paragraph', 'a', { indent: 3 }), block(2, 'paragraph', 'b', { indent: 5 }), block(3, 'paragraph', 'c', { indent: 0 }), block(4, 'paragraph', 'd', { indent: 9 })];
+  assert.deepEqual(normalizeIndents(broken).map(item => item.indent ?? 0), [0, 1, 0, 1]);
+  const fine = [block(1, 'paragraph', 'a'), block(2, 'paragraph', 'b', { indent: 1 })];
+  assert.equal(normalizeIndents(fine), fine);
+  assert.deepEqual(blocksToSave([block(1, 'paragraph', 'x', { indent: 2 })]), [{ id: id(1), type: 'paragraph', text: 'x' }]);
+});
+
+test('numbered items count per level and restart when the run is interrupted', () => {
+  const numbers = numberBlocks([
+    block(1, 'numbered', 'a'), block(2, 'numbered', 'b'), block(3, 'numbered', 'b1', { indent: 1 }), block(4, 'bullet', 'x', { indent: 1 }), block(5, 'numbered', 'b2', { indent: 1 }),
+    block(6, 'numbered', 'c'), block(7, 'paragraph', 'corte'), block(8, 'numbered', 'd'),
+  ]);
+  assert.deepEqual([1, 2, 3, 5, 6, 8].map(n => numbers.get(id(n))), [1, 2, 1, 1, 3, 1]);
+  assert.equal(numbers.has(id(4)), false);
+});
+
+test('a closed toggle hides everything nested under it', () => {
+  const blocks = [block(1, 'toggle', 't'), block(2, 'paragraph', 'a', { indent: 1 }), block(3, 'toggle', 'u', { indent: 1 }), block(4, 'paragraph', 'b', { indent: 2 }), block(5, 'paragraph', 'c')];
+  assert.deepEqual([...hiddenBlocks(blocks, new Set([id(1)]))], [id(2), id(3), id(4)]);
+  assert.deepEqual([...hiddenBlocks(blocks, new Set([id(3)]))], [id(4)]);
+  assert.deepEqual([...hiddenBlocks(blocks, new Set([id(5), id(2)]))], []);
+});
+
+test('Enter keeps the nesting, writes inside an open toggle and never splits code', () => {
+  assert.deepEqual(shape(splitBlock([block(1, 'numbered', 'ab', { indent: 2 })], id(1), 1).blocks), ['numbered:a:2', 'numbered:b:2']);
+  assert.deepEqual(shape(splitBlock([block(1, 'bullet', '', { indent: 1 })], id(1), 0).blocks), ['bullet::0']);
+  assert.deepEqual(shape(splitBlock([block(1, 'bullet', '')], id(1), 0).blocks), ['paragraph::0']);
+  assert.deepEqual(shape(splitBlock([block(1, 'toggle', 'Más', { indent: 1 })], id(1), 3).blocks), ['toggle:Más:1', 'paragraph::2']);
+  const closed = splitBlock([block(1, 'toggle', 'Más'), block(2, 'paragraph', 'oculto', { indent: 1 }), block(3, 'paragraph', 'fuera')], id(1), 3, { toggleClosed: true });
+  assert.deepEqual(shape(closed.blocks), ['toggle:Más:0', 'paragraph:oculto:1', 'toggle::0', 'paragraph:fuera:0']);
+  assert.deepEqual(shape(splitBlock([block(1, 'code', 'a\nb')], id(1), 1).blocks), ['code:a\nb:0', 'paragraph::0']);
+  assert.deepEqual(shape(splitBlock([block(1, 'callout', 'x')], id(1), 1).blocks), ['callout:x:0', 'paragraph::0']);
+});
+
+test('Backspace un-nests a plain line before joining it', () => {
+  const edit = joinWithPrevious([block(1, 'paragraph', 'a'), block(2, 'paragraph', 'b', { indent: 1 })], id(2))!;
+  assert.deepEqual(shape(edit.blocks), ['paragraph:a:0', 'paragraph:b:0']);
+  assert.deepEqual(edit.focus, { id: id(2), at: 0 });
+  assert.deepEqual(shape(joinWithPrevious([block(1, 'paragraph', 'a'), block(2, 'numbered', 'b', { indent: 1 })], id(2))!.blocks), ['paragraph:a:0', 'paragraph:b:1']);
+});
+
+test('pasted text keeps nesting and code fences, and code blocks take pastes as plain text', () => {
+  assert.deepEqual(parsePasted('a\n```js\nlet x;\n\n  y\n```\nb\n```\nsin cerrar'), [
+    { type: 'paragraph', text: 'a' }, { type: 'code', text: 'let x;\n\n  y' }, { type: 'paragraph', text: 'b' }, { type: 'code', text: 'sin cerrar' },
+  ]);
+  const edit = pasteLines([block(9, 'toggle', 'Lista'), block(1, 'paragraph', '', { indent: 1 })], id(1), 0, 0, '1. uno\n  - dentro\n2. dos')!;
+  assert.deepEqual(shape(edit.blocks), ['toggle:Lista:0', 'numbered:uno:1', 'bullet:dentro:2', 'numbered:dos:1']);
+  const fence = pasteLines([block(1, 'paragraph', '')], id(1), 0, 0, '```\nsolo código\n```')!;
+  assert.deepEqual(shape(fence.blocks), ['code:solo código:0']);
+  assert.equal(pasteLines([block(1, 'code', 'x')], id(1), 1, 1, 'a\nb'), null);
+  assert.equal(formatSelection([block(1, 'code', 'abc')], id(1), 0, 3, 'bold').blocks[0].text, 'abc');
+});
+
+test('the tree, the read view and the editor show the note icon', () => {
+  const pages = [page(1, { title: 'Procesos', icon: '📌' })];
+  assert.match(renderToStaticMarkup(createElement(NotesNav, { pages, search: async () => [], pathname: '/admin/notes' })), /<span class="notes-icon" aria-hidden="true">📌<\/span>Procesos/);
+  assert.match(renderToStaticMarkup(createElement(Subpages, { pages, parentId: id(9), canAdd: true })), />📌 Procesos<\/a>/);
+  const editor = renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 1, parent_id: null, title: 'N', icon: '🚀', blocks: [block(1, 'numbered', 'a'), block(2, 'toggle', 't', { indent: 1 }), block(3, 'code', 'x')] }, save: async () => ({ ok: true as const }) }));
+  assert.match(editor, /aria-label="Ícono de la nota: 🚀\. Cambiar"/);
+  assert.match(editor, /<span class="page-block-mark" aria-hidden="true">1\.<\/span>/);
+  assert.match(editor, /class="page-block page-block--toggle" style="--indent:1"/);
+  assert.match(editor, /class="page-block-toggle" type="button" aria-expanded="true" aria-label="Plegar bloque 2"/);
+  assert.equal(editor.match(/class="page-block-preview"/g)?.length, 2);
+});
+
+test('the icon and nesting are validated on the server before saving', () => {
+  const actions = source('../app/admin/(app)/notes/actions.ts');
+  assert.match(actions, /const icon = parseIcon\(input\.icon\);\n  if \(!icon\.ok\) return/);
+  assert.match(actions, /icon: icon\.value, blocks: blocks\.value/);
+  const migration = source('../supabase/migrations/0008_notes_blocks.sql');
+  assert.match(migration, /add column icon text check \(icon is null or char_length\(icon\) between 1 and 8\)/);
+  assert.match(migration, /\(b->>'indent'\) !~ '\^\[0-6\]\$'/);
+  assert.match(migration, /not \(k = 'icon' and operation in \('create', 'update'\)\)/);
+  assert.match(migration, /icon = case when p_input \? 'icon' then p_input->>'icon' else icon end/);
+  assert.equal(migration.match(/create or replace function/g)?.length, 2);
+});
+
 test('the editor never takes the stored version from refreshed props', () => {
   const editor = source('../app/admin/(app)/notes/[id]/page-editor.tsx');
   assert.match(editor, /const version = useRef\(page\.version\)/);
@@ -459,14 +576,21 @@ test('the editor never takes the stored version from refreshed props', () => {
   assert.equal(editor.match(/page\.parent_id/g)?.length, 1);
 });
 
-test('read view renders real structure and escapes content', () => {
+test('read view renders every block type, nesting and numbers, and escapes content', () => {
   const html = renderToStaticMarkup(createElement(PageContent, { blocks: [
-    block(1, 'heading1', 'Proceso'), block(2, 'bullet', 'uno'), block(3, 'bullet', 'dos'), block(4, 'checklist', 'hecho', { checked: true }),
-    block(5, 'quote', '<script>alert(1)</script>'), block(6, 'divider'), block(7, 'heading2', 'Detalle'), block(8, 'paragraph', 'fin'),
+    block(1, 'heading1', 'Proceso'), block(2, 'numbered', 'uno'), block(3, 'bullet', 'dentro', { indent: 1 }), block(4, 'numbered', 'dos'),
+    block(5, 'checklist', 'hecho', { checked: true }), block(6, 'quote', '<script>alert(1)</script>'), block(7, 'divider'), block(8, 'heading3', 'Detalle'),
+    block(9, 'callout', 'ojo'), block(10, 'code', 'a **b**\n  <c>'), block(11, 'toggle', 'más'), block(12, 'paragraph', 'fin', { indent: 1 }),
   ] }));
-  assert.match(html, /<h2>Proceso<\/h2><ul><li>uno<\/li><li>dos<\/li><\/ul>/);
+  assert.match(html, /<h2 class="page-read page-read--heading1">Proceso<\/h2>/);
+  assert.match(html, /page-read--numbered"><span class="page-read-mark">1\.<\/span> <span>uno<\/span>/);
+  assert.match(html, /page-read--bullet" style="--indent:1"><span class="page-read-mark" aria-hidden="true">•<\/span>/);
+  assert.match(html, /<span class="page-read-mark">2\.<\/span> <span>dos<\/span>/);
   assert.match(html, /data-checked="true"[\s\S]*Hecho:[\s\S]*hecho/);
-  assert.match(html, /<blockquote>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/blockquote><hr\/><h3>Detalle<\/h3><p>fin<\/p>/);
+  assert.match(html, /<blockquote class="page-read page-read--quote">&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/blockquote><hr class="page-read page-read--divider"\/><h4 class="page-read page-read--heading3">Detalle<\/h4>/);
+  assert.match(html, /page-read--callout">[\s\S]*💡[\s\S]*ojo/);
+  assert.match(html, /<pre class="page-read page-read--code"><code>a \*\*b\*\*\n  &lt;c&gt;<\/code><\/pre>/);
+  assert.match(html, /page-read--toggle">[\s\S]*más[\s\S]*page-read--paragraph" style="--indent:1"><span>fin<\/span>/);
   assert.match(renderToStaticMarkup(createElement(PageContent, { blocks: [] })), /Esta nota está vacía/);
 });
 

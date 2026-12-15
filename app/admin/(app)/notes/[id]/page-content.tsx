@@ -1,31 +1,37 @@
+import type { CSSProperties } from 'react';
+import { numberBlocks } from '../../../../../lib/admin/page-editing';
+import type { PageBlock, PageSummary } from '../../../../../lib/admin/pages-input';
 import { InlineText } from '../inline-text';
-import { groupBlocks, type PageBlock, type PageSummary } from '../../../../../lib/admin/pages-input';
 
-/** Read-only rendering of a page, used for archived pages. */
+const HEADINGS = { heading1: 'h2', heading2: 'h3', heading3: 'h4' } as const;
+
+/** Read-only rendering of a note, used for archived notes. Toggles are shown open. */
 export function PageContent({ blocks }: { blocks: PageBlock[] }) {
   if (blocks.length === 0) return <p className="users-empty">Esta nota está vacía.</p>;
+  const numbers = numberBlocks(blocks);
   return (
     <div className="page-content">
-      {groupBlocks(blocks).map(group => {
-        if (group.kind === 'bullets') return <ul key={group.blocks[0].id}>{group.blocks.map(block => <li key={block.id}><InlineText text={block.text} /></li>)}</ul>;
-        if (group.kind === 'checklist') {
+      {blocks.map(block => {
+        const style = block.indent ? { '--indent': block.indent } as CSSProperties : undefined;
+        const props = { key: block.id, className: `page-read page-read--${block.type}`, style };
+        const text = <InlineText text={block.text} />;
+        if (block.type === 'divider') return <hr {...props} />;
+        if (block.type === 'code') return <pre {...props}><code>{block.text}</code></pre>;
+        if (block.type === 'quote') return <blockquote {...props}>{text}</blockquote>;
+        if (block.type === 'heading1' || block.type === 'heading2' || block.type === 'heading3') {
+          const Heading = HEADINGS[block.type];
+          return <Heading {...props}>{text}</Heading>;
+        }
+        if (block.type === 'checklist') {
           return (
-            <ul key={group.blocks[0].id} className="page-checklist">
-              {group.blocks.map(block => (
-                <li key={block.id} data-checked={block.checked === true}>
-                  <span aria-hidden="true">{block.checked ? '☑' : '☐'}</span>
-                  <span className="visually-hidden">{block.checked ? 'Hecho:' : 'Pendiente:'}</span> <InlineText text={block.text} />
-                </li>
-              ))}
-            </ul>
+            <p {...props} data-checked={block.checked === true}>
+              <span className="page-read-mark" aria-hidden="true">{block.checked ? '☑' : '☐'}</span>
+              <span className="visually-hidden">{block.checked ? 'Hecho:' : 'Pendiente:'}</span> <span>{text}</span>
+            </p>
           );
         }
-        const { block } = group;
-        if (block.type === 'heading1') return <h2 key={block.id}><InlineText text={block.text} /></h2>;
-        if (block.type === 'heading2') return <h3 key={block.id}><InlineText text={block.text} /></h3>;
-        if (block.type === 'quote') return <blockquote key={block.id}><InlineText text={block.text} /></blockquote>;
-        if (block.type === 'divider') return <hr key={block.id} />;
-        return <p key={block.id}><InlineText text={block.text} /></p>;
+        const mark = block.type === 'bullet' ? '•' : block.type === 'numbered' ? `${numbers.get(block.id)}.` : block.type === 'toggle' ? '▾' : block.type === 'callout' ? '💡' : null;
+        return <p {...props}>{mark ? <span className="page-read-mark" aria-hidden={block.type !== 'numbered' || undefined}>{mark}</span> : null}{mark ? ' ' : null}<span>{text}</span></p>;
       })}
     </div>
   );
@@ -39,7 +45,7 @@ export function Subpages({ pages, parentId, canAdd }: { pages: PageSummary[]; pa
         {canAdd ? <a className="button button--small" href={`/admin/notes/new?parent=${parentId}`}>Nueva</a> : null}
       </div>
       {pages.length === 0 ? <p className="users-empty">Sin subnotas.</p> : (
-        <ul className="page-tree">{pages.map(page => <li key={page.id}><a href={`/admin/notes/${page.id}`}>{page.title}</a></li>)}</ul>
+        <ul className="page-tree">{pages.map(page => <li key={page.id}><a href={`/admin/notes/${page.id}`}>{page.icon ? `${page.icon} ` : ''}{page.title}</a></li>)}</ul>
       )}
     </section>
   );

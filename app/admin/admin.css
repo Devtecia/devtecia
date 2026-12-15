@@ -597,15 +597,17 @@
 .admin .page-editor-tail { min-height: 96px; margin-left: 32px; cursor: text; }
 .admin .page-editor-help { margin-left: 32px; padding-top: 12px; border-top: 1px solid var(--line); }
 .admin .page-editor-help kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); font: inherit; font-weight: 600; }
-.admin .page-content { display: grid; gap: 12px; overflow-wrap: anywhere; }
-.admin .page-content p, .admin .page-content li, .admin .page-content blockquote { white-space: pre-wrap; }
-.admin .page-content h2 { font-size: 24px; line-height: 32px; }
-.admin .page-content h3 { font-size: 18px; line-height: 28px; }
-.admin .page-content ul { margin: 0; padding-left: 24px; display: grid; gap: 4px; }
-.admin .page-content .page-checklist { list-style: none; padding-left: 0; }
-.admin .page-content .page-checklist li[data-checked="true"] { color: var(--muted); text-decoration: line-through; }
-.admin .page-content blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--ink); }
-.admin .page-content hr { width: 100%; margin: 8px 0; border: 0; border-top: 2px solid var(--line); }
+.admin .page-content { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.admin .page-read { margin: 0; padding-left: calc(var(--indent, 0) * 24px); white-space: pre-wrap; line-height: 28px; }
+.admin h2.page-read { margin-top: 12px; font-size: 26px; line-height: 34px; }
+.admin h3.page-read { margin-top: 8px; font-size: 20px; line-height: 28px; }
+.admin h4.page-read { margin-top: 4px; font-size: 17px; line-height: 26px; }
+.admin .page-read-mark { display: inline-block; min-width: 20px; font-weight: 700; }
+.admin .page-read--checklist[data-checked="true"] > span:last-child { color: var(--muted); text-decoration: line-through; }
+.admin blockquote.page-read { margin-left: calc(var(--indent, 0) * 24px); padding-left: 12px; border-left: 3px solid var(--ink); }
+.admin .page-read--callout { margin-left: calc(var(--indent, 0) * 24px); padding: 10px 12px; border-radius: 8px; background: var(--paper); }
+.admin pre.page-read { margin-left: calc(var(--indent, 0) * 24px); padding: 12px 14px; border-radius: 8px; background: var(--paper); overflow-x: auto; white-space: pre; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 22px; }
+.admin hr.page-read { width: 100%; margin: 8px 0; border: 0; border-top: 2px solid var(--line); }
 @media (max-width: 859px) {
   .admin .page-columns { grid-template-columns: minmax(0, 1fr); }
 }
@@ -688,4 +690,32 @@
   .admin .notes-nav[data-shown] .notes-nav-body { display: grid; }
   .admin .notes-row .notes-add { opacity: 1; }
   .admin .notes-search-button kbd { display: none; }
+}
+
+/* Notes: nesting, more block types and the note icon */
+.admin .page-block { padding-left: calc(var(--indent, 0) * 24px); }
+.admin .page-editor .page-block--heading3 textarea, .admin .page-block--heading3 .page-block-preview { padding-top: 8px; font-size: 17px; line-height: 26px; font-weight: 700; }
+.admin .page-block--heading3 .page-block-handle { margin-top: 8px; }
+.admin .page-block-mark { min-width: 22px; flex: none; line-height: 36px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.admin .page-block-toggle { width: 22px; height: 28px; margin-top: 4px; padding: 0; flex: none; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--ink); font-size: 13px; cursor: pointer; }
+.admin .page-block-toggle:hover { background: var(--paper); }
+.admin .page-block--toggle textarea, .admin .page-block--toggle .page-block-preview { font-weight: 600; }
+.admin .page-block--callout .page-block-body { margin: 4px 0; padding: 6px 12px; border-radius: 8px; background: var(--paper); }
+.admin .page-block--code .page-block-body { margin: 4px 0; padding: 8px 14px; border-radius: 8px; background: var(--paper); }
+.admin .page-editor .page-block--code textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 22px; white-space: pre; overflow-x: auto; tab-size: 2; }
+/* Code has no formatted view: its text area is always the visible one. */
+.admin .page-editor .page-block--code .page-block-text textarea:not(:focus) { position: static; height: auto !important; opacity: 1; }
+.admin .page-icon { width: 44px; height: 44px; margin: 2px 4px 0 -8px; padding: 0; flex: none; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; font-size: 30px; line-height: 1; cursor: pointer; }
+.admin .page-icon:hover, .admin .page-icon[aria-expanded="true"] { background: var(--paper); }
+.admin .page-icon[data-empty] { color: var(--line); font-size: 24px; }
+.admin .page-icon[data-empty]:hover, .admin .page-icon[data-empty]:focus-visible { color: var(--muted); }
+.admin .page-icons { position: absolute; z-index: 30; top: 84px; left: 24px; width: min(328px, calc(100% - 48px)); padding: 10px; display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-bright); box-shadow: 0 8px 24px rgb(20 23 20 / 14%); }
+.admin .page-icons-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+.admin .page-icons-grid button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 6px; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
+.admin .page-icons-grid button:hover, .admin .page-icons-grid button:focus-visible, .admin .page-icons-grid button[aria-pressed="true"] { background: var(--paper); }
+.admin .page-icons-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.admin .notes-icon { margin-right: 6px; }
+@media (max-width: 640px) {
+  .admin .page-block { padding-left: calc(var(--indent, 0) * 16px); }
+  .admin .page-read { padding-left: calc(var(--indent, 0) * 16px); }
 }

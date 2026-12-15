@@ -11,7 +11,7 @@ function Branch({ nodes, depth }: { nodes: PageNode[]; depth: number }) {
     <ul className="page-tree">
       {nodes.map(node => (
         <li key={node.id}>
-          <a href={`/admin/notes/${node.id}`}>{node.title}</a>
+          <a href={`/admin/notes/${node.id}`}>{node.icon ? `${node.icon} ` : ''}{node.title}</a>
           <Branch nodes={node.children} depth={depth + 1} />
         </li>
       ))}
@@ -35,7 +35,7 @@ export function ArchivedPages({ pages, action }: ArchivedProps) {
       {pages.map(page => (
         <li key={page.id}>
           <span>
-            <a href={`/admin/notes/${page.id}`}>{page.title}</a>
+            <a href={`/admin/notes/${page.id}`}>{page.icon ? `${page.icon} ` : ''}{page.title}</a>
             <small>{page.scope === 'personal' ? 'Personal' : 'Compartida'} · archivada el {formatDay(page.archived_at?.slice(0, 10))}</small>
           </span>
           <PageArchiveButton action={action} id={page.id} version={page.version} kind="restore" title={page.title} />

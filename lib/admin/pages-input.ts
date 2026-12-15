@@ -1,18 +1,18 @@
 import { isUuid } from './task-input';
 
 export const BLOCK_TYPES = {
-  paragraph: 'Texto', heading1: 'Título', heading2: 'Subtítulo', bullet: 'Viñeta',
-  checklist: 'Tarea', quote: 'Cita', divider: 'Separador',
+  paragraph: 'Texto', heading1: 'Título', heading2: 'Subtítulo', heading3: 'Título pequeño', bullet: 'Viñeta', numbered: 'Lista numerada',
+  checklist: 'Tarea', toggle: 'Desplegable', quote: 'Cita', callout: 'Destacado', code: 'Código', divider: 'Separador',
 } as const;
 export type BlockType = keyof typeof BLOCK_TYPES;
-export type PageBlock = { id: string; type: BlockType; text: string; checked?: boolean };
+export type PageBlock = { id: string; type: BlockType; text: string; checked?: boolean; indent?: number };
 
 export const PAGE_SCOPES = { shared: 'Compartida', personal: 'Personal' } as const;
 export type PageScope = keyof typeof PAGE_SCOPES;
 
 export type PageSummary = {
   id: string; scope: PageScope; owner_id: string | null; parent_id: string | null;
-  title: string; version: number; archived_at: string | null; updated_at: string;
+  title: string; icon: string | null; version: number; archived_at: string | null; updated_at: string;
 };
 export type OrganizationPage = PageSummary & { blocks: PageBlock[] };
 export type PageNode = PageSummary & { children: PageNode[] };
@@ -21,6 +21,8 @@ export type PageNode = PageSummary & { children: PageNode[] };
 export const MAX_BLOCKS = 200;
 export const MAX_BLOCK_TEXT = 10_000;
 export const MAX_TITLE = 200;
+export const MAX_INDENT = 6;
+export const MAX_ICON = 8;
 const MAX_INPUT_BYTES = 95_000;
 
 const object = (value: unknown): Record<string, unknown> | null =>
@@ -42,8 +44,12 @@ export function parseBlocks(raw: unknown): { ok: true; value: PageBlock[] } | { 
     seen.add(id);
     const type = block.type as BlockType;
     if (block.text.length > MAX_BLOCK_TEXT) return { ok: false, message: `Cada bloque admite hasta ${MAX_BLOCK_TEXT} caracteres.` };
-    if (type === 'checklist') value.push({ id, type, text: block.text, checked: block.checked === true });
-    else value.push({ id, type, text: type === 'divider' ? '' : block.text });
+    if (block.indent !== undefined && (typeof block.indent !== 'number' || !Number.isInteger(block.indent) || block.indent < 0 || block.indent > MAX_INDENT)) {
+      return { ok: false, message: 'No pudimos leer el contenido de la nota.' };
+    }
+    const nesting = block.indent ? { indent: block.indent } : {};
+    if (type === 'checklist') value.push({ id, type, text: block.text, checked: block.checked === true, ...nesting });
+    else value.push({ id, type, text: type === 'divider' ? '' : block.text, ...nesting });
   }
   if (new TextEncoder().encode(JSON.stringify(value)).length > MAX_INPUT_BYTES) return { ok: false, message: 'La nota es demasiado larga. Divídela en subnotas.' };
   return { ok: true, value };
@@ -52,6 +58,13 @@ export function parseBlocks(raw: unknown): { ok: true; value: PageBlock[] } | { 
 export function parseTitle(raw: unknown): { ok: true; value: string } | { ok: false; message: string } {
   const value = typeof raw === 'string' ? raw.trim() : '';
   return value && value.length <= MAX_TITLE ? { ok: true, value } : { ok: false, message: `Escribe un título de máximo ${MAX_TITLE} caracteres.` };
+}
+
+/** An icon is one emoji (up to a few code points), or nothing. */
+export function parseIcon(raw: unknown): { ok: true; value: string | null } | { ok: false; message: string } {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string' || raw !== raw.trim() || [...raw].length > MAX_ICON || /[\s<>&"'\p{Cc}]/u.test(raw)) return { ok: false, message: 'Elige un ícono de la lista.' };
+  return { ok: true, value: raw };
 }
 
 export const isPageScope = (value: unknown): value is PageScope => typeof value === 'string' && Object.hasOwn(PAGE_SCOPES, value);
@@ -95,20 +108,6 @@ export function pageAncestors(pages: PageSummary[], id: string): PageSummary[] {
   return chain;
 }
 
-export type BlockGroup = { kind: 'block'; block: PageBlock } | { kind: 'bullets'; blocks: PageBlock[] } | { kind: 'checklist'; blocks: PageBlock[] };
-/** Groups consecutive bullets and checklist items so they render as one list. */
-export function groupBlocks(blocks: PageBlock[]): BlockGroup[] {
-  const groups: BlockGroup[] = [];
-  for (const block of blocks) {
-    const kind = block.type === 'bullet' ? 'bullets' : block.type === 'checklist' ? 'checklist' : 'block';
-    const last = groups.at(-1);
-    if (kind === 'block') groups.push({ kind, block });
-    else if (last && last.kind === kind) last.blocks.push(block);
-    else groups.push({ kind, blocks: [block] });
-  }
-  return groups;
-}
-
 /** Ids of every page nested under the given one. */
 export function descendantIds(pages: Pick<PageSummary, 'id' | 'parent_id'>[], id: string): Set<string> {
   const found = new Set<string>();
@@ -135,12 +134,12 @@ export function moveTargets(pages: PageSummary[], page: Pick<PageSummary, 'id' |
   return flat;
 }
 
-export type SearchHit = { id: string; title: string; scope: PageScope; snippet: string };
+export type SearchHit = { id: string; title: string; icon: string | null; scope: PageScope; snippet: string };
 const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
-const stripMarks = (value: string) => value.replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').replace(/(\*\*|~~|`)/g, '').replace(/\s+/g, ' ').trim();
+const stripMarks = (value: string) => value.replace(/\n+/g, ' ').replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').replace(/(\*\*|~~|`)/g, '').replace(/\s+/g, ' ').trim();
 
 /** Finds notes whose title or content has every word of the query. Title matches come first. */
-export function searchNotes(pages: Pick<OrganizationPage, 'id' | 'title' | 'scope' | 'blocks'>[], query: string, limit = 20): SearchHit[] {
+export function searchNotes(pages: Pick<OrganizationPage, 'id' | 'title' | 'icon' | 'scope' | 'blocks'>[], query: string, limit = 20): SearchHit[] {
   const words = fold(query).split(/\s+/).filter(Boolean).slice(0, 8);
   if (words.length === 0) return [];
   const hits: (SearchHit & { rank: number })[] = [];
@@ -156,7 +155,7 @@ export function searchNotes(pages: Pick<OrganizationPage, 'id' | 'title' | 'scop
     const found = fold(clean).indexOf(words.find(word => fold(clean).includes(word)) ?? '');
     const at = found > 80 ? found - 40 : 0;
     const snippet = (at > 0 ? '…' : '') + clean.slice(at, at + 120) + (clean.length > at + 120 ? '…' : '');
-    hits.push({ id: page.id, title: page.title, scope: page.scope, snippet, rank: inTitle ? (title.startsWith(words[0]) ? 0 : 1) : 2 });
+    hits.push({ id: page.id, title: page.title, icon: page.icon ?? null, scope: page.scope, snippet, rank: inTitle ? (title.startsWith(words[0]) ? 0 : 1) : 2 });
   }
   return hits.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title, 'es')).slice(0, limit).map(({ rank: _rank, ...hit }) => hit);
 }

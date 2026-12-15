@@ -53,12 +53,12 @@ export default async function PageDetail({ params }: { params: Params }) {
           <>
             <p className="form-message" role="status">Esta nota está archivada. Restáurala para editarla.</p>
             <article className="panel">
-              <h1 className="page-read-title">{page.title}</h1>
+              <h1 className="page-read-title">{page.icon ? `${page.icon} ` : ''}{page.title}</h1>
               <PageContent blocks={page.blocks} />
             </article>
           </>
         ) : (
-          <PageEditor page={{ id: page.id, version: page.version, parent_id: page.parent_id, title: page.title, blocks: page.blocks }} save={savePage} moveTargets={moveTargets(pages, page)} />
+          <PageEditor page={{ id: page.id, version: page.version, parent_id: page.parent_id, title: page.title, icon: page.icon, blocks: page.blocks }} save={savePage} moveTargets={moveTargets(pages, page)} />
         )}
 
         <Subpages pages={children} parentId={page.id} canAdd={!archived} />

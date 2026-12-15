@@ -4,7 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildPageTree, pageAncestors, PAGE_SCOPES, type PageNode, type PageScope, type PageSummary, type SearchHit } from '../../../../lib/admin/pages-input';
 
-export type NavPage = Pick<PageSummary, 'id' | 'title' | 'scope' | 'parent_id'>;
+export type NavPage = Pick<PageSummary, 'id' | 'title' | 'icon' | 'scope' | 'parent_id'>;
 type Props = {
   pages: NavPage[];
   failed?: boolean;
@@ -70,7 +70,7 @@ export default function NotesNav({ pages, failed = false, search, pathname: path
               {hasChildren
                 ? <button className="notes-toggle" type="button" aria-expanded={expanded} aria-label={`${expanded ? 'Contraer' : 'Desplegar'} ${node.title}`} onClick={() => toggle(node.id, expanded)}><span aria-hidden="true">{expanded ? '▾' : '▸'}</span></button>
                 : <span className="notes-toggle notes-toggle--leaf" aria-hidden="true">·</span>}
-              <a href={`/admin/notes/${node.id}`} aria-current={node.id === currentId ? 'page' : undefined}>{node.title}</a>
+              <a href={`/admin/notes/${node.id}`} aria-current={node.id === currentId ? 'page' : undefined}>{node.icon ? <span className="notes-icon" aria-hidden="true">{node.icon}</span> : null}{node.title}</a>
               <a className="notes-add" href={`/admin/notes/new?parent=${node.id}`} aria-label={`Nueva nota dentro de ${node.title}`} title="Nueva nota aquí dentro">+</a>
             </div>
             {expanded ? branch(node.children, depth + 1) : null}
@@ -145,7 +145,7 @@ function NoteSearch({ search, onClose }: { search: Props['search']; onClose: () 
           {hits?.map((hit, index) => (
             <li key={hit.id} id={`notes-hit-${hit.id}`} role="option" aria-selected={index === active} onMouseEnter={() => setActive(index)}>
               <a href={`/admin/notes/${hit.id}`} tabIndex={-1}>
-                <strong>{hit.title}</strong>
+                <strong>{hit.icon ? `${hit.icon} ` : ''}{hit.title}</strong>
                 <small>{PAGE_SCOPES[hit.scope]}</small>
                 {hit.snippet ? <span>{hit.snippet}</span> : null}
               </a>
