@@ -23,7 +23,7 @@ export function createBlock(type: BlockType = 'paragraph', text = '', id: string
 export const ensureContent = (blocks: PageBlock[]): PageBlock[] => blocks.length ? blocks : [createBlock()];
 
 export function convertBlock(block: PageBlock, type: BlockType, text = block.text): PageBlock {
-  const { checked, ...rest } = block;
+  const { checked, image: _image, ...rest } = block;
   return { ...rest, type, text: type === 'divider' ? '' : text, ...(type === 'checklist' ? { checked: checked ?? false } : {}) };
 }
 
@@ -163,7 +163,7 @@ export function splitBlock(blocks: PageBlock[], id: string, at: number, options:
   }
   if (blocks.length >= MAX_BLOCKS) return { blocks };
 
-  const whole = block.type === 'divider' || block.type === 'code';
+  const whole = block.type === 'divider' || block.type === 'code' || block.type === 'image';
   const rest = whole ? '' : block.text.slice(at);
   const current = whole ? block : { ...block, text: block.text.slice(0, at) };
   if (block.type === 'toggle') {
@@ -185,6 +185,8 @@ export function joinWithPrevious(blocks: PageBlock[], id: string): Edit | null {
   const index = indexOf(blocks, id);
   if (index < 0) return null;
   const block = blocks[index];
+  // A picture is removed from its menu or with Delete, never by a stray Backspace in its caption.
+  if (block.type === 'image') return null;
   if (block.type !== 'paragraph' && block.type !== 'divider') return setBlockType(blocks, id, 'paragraph');
   if (block.type === 'paragraph' && level(block) > 0) {
     const outdented = indentBlock(blocks, id, -1);
@@ -194,6 +196,7 @@ export function joinWithPrevious(blocks: PageBlock[], id: string): Edit | null {
   const previous = blocks[index - 1];
   if (block.type === 'divider') return { blocks: blocks.filter(item => item.id !== id), focus: { id: previous.id, at: -1 } };
   if (previous.type === 'divider') return { blocks: blocks.filter(item => item.id !== previous.id), focus: { id, at: 0 } };
+  if (previous.type === 'image') return block.text === '' ? { blocks: blocks.filter(item => item.id !== id), focus: { id: previous.id, at: -1 } } : null;
   if (previous.text.length + block.text.length > MAX_BLOCK_TEXT) return null;
   const merged = { ...previous, text: previous.text + block.text };
   return { blocks: [...blocks.slice(0, index - 1), merged, ...blocks.slice(index + 1)], focus: { id: previous.id, at: previous.text.length } };
@@ -303,7 +306,7 @@ const fromParsed = (parsed: Parsed, depth: number): PageBlock =>
  */
 export function pasteLines(blocks: PageBlock[], id: string, start: number, end: number, pasted: string): Edit | null {
   const index = indexOf(blocks, id);
-  if (index < 0 || blocks[index].type === 'divider' || blocks[index].type === 'code') return null;
+  if (index < 0 || blocks[index].type === 'divider' || blocks[index].type === 'code' || blocks[index].type === 'image') return null;
   const parsed = parsePasted(pasted);
   if (parsed.length < 2 && parsed[0]?.type !== 'code') return null;
   const block = blocks[index];
@@ -333,3 +336,33 @@ export function pasteLines(blocks: PageBlock[], id: string, start: number, end: 
 
 /** Fresh ids for a copy of a note. */
 export const cloneBlocks = (blocks: PageBlock[]): PageBlock[] => blocks.map(block => ({ ...block, id: crypto.randomUUID() }));
+
+/** The "@text" being typed right before the caret, or null. `from` is where the "@" sits. */
+export function mentionQuery(text: string, caret: number): { from: number; query: string } | null {
+  const match = /(^|[\s(])@([^\s@()[\]]{0,40})$/.exec(text.slice(0, caret));
+  return match ? { from: caret - match[2].length - 1, query: match[2] } : null;
+}
+
+/** Replaces the typed "@text" with a markdown link to a note or a person. */
+export function insertMention(blocks: PageBlock[], id: string, from: number, to: number, label: string, href: string): Edit {
+  const index = indexOf(blocks, id);
+  if (index < 0 || blocks[index].type === 'divider' || blocks[index].type === 'code') return { blocks };
+  const block = blocks[index];
+  // Brackets and line breaks in a name would break the link, so they are dropped from its label.
+  const link = `[${label.replace(/[[\]\n]/g, ' ').replace(/\s+/g, ' ').trim() || 'enlace'}](${href}) `;
+  const text = block.text.slice(0, from) + link + block.text.slice(to);
+  if (text.length > MAX_BLOCK_TEXT) return { blocks };
+  return { blocks: replaceAt(blocks, index, { ...block, text }), focus: { id, at: from + link.length } };
+}
+
+/** Puts a stored picture into the note: in place of an empty line, otherwise right after the block. */
+export function insertImage(blocks: PageBlock[], id: string, image: string): Edit {
+  const index = indexOf(blocks, id);
+  if (index < 0) return { blocks };
+  const block = blocks[index];
+  const picture: PageBlock = { ...createBlock('image', '', undefined, level(block)), image };
+  // An empty line, or one still holding the "/imagen" that asked for the picture, becomes the picture.
+  if (block.type === 'paragraph' && (block.text === '' || slashQuery(block.text) !== null)) return { blocks: replaceAt(blocks, index, { ...picture, id: block.id }), focus: { id: block.id, at: 0 } };
+  if (blocks.length >= MAX_BLOCKS) return { blocks };
+  return { blocks: [...blocks.slice(0, index + 1), picture, ...blocks.slice(index + 1)], focus: { id: picture.id, at: 0 } };
+}

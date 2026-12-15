@@ -719,3 +719,34 @@
   .admin .page-block { padding-left: calc(var(--indent, 0) * 16px); }
   .admin .page-read { padding-left: calc(var(--indent, 0) * 16px); }
 }
+
+/* Notes: mentions, pictures, comments and history */
+.admin .page-mention { padding: 1px 5px; border-radius: 4px; background: var(--paper); text-decoration: none !important; }
+.admin .page-mention:hover { background: var(--line); }
+.admin .page-mentions { width: 280px; }
+.admin .page-mentions li { gap: 8px; }
+.admin .page-mentions li > span:nth-child(2) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.admin .page-mentions small { margin-left: auto; flex: none; color: var(--muted); font-size: 12px; }
+.admin .page-block--image .page-block-body { margin: 6px 0; flex-direction: column; gap: 4px; }
+.admin .page-block-image, .admin .page-read--image img { max-width: 100%; height: auto; display: block; border-radius: 8px; }
+.admin .page-block-image--missing { padding: 24px 16px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 14px; text-align: center; }
+.admin .page-block--image .page-block-text { width: 100%; }
+.admin .page-editor .page-block--image textarea, .admin .page-block--image .page-block-preview { color: var(--muted); font-size: 14px; line-height: 22px; min-height: 30px; }
+.admin figure.page-read { margin: 4px 0 4px calc(var(--indent, 0) * 24px); padding-left: 0; display: grid; gap: 6px; }
+.admin figure.page-read figcaption { color: var(--muted); font-size: 14px; line-height: 22px; }
+.admin .page-editor-upload { margin-left: 32px; }
+.admin .comment-list, .admin .version-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.admin .comment-list li { padding: 12px 0; display: grid; gap: 6px; border-bottom: 1px solid var(--line); }
+.admin .comment-list li[data-resolved] .comment-body { color: var(--muted); }
+.admin .comment-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; }
+.admin .comment-meta > span:not(.member-status) { color: var(--muted); font-size: 12px; }
+.admin .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin .comment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin .comment-form { margin-top: 16px; display: grid; gap: 12px; }
+.admin .comment-form textarea { width: 100%; min-height: 72px; resize: vertical; }
+.admin .version-list li + li { border-top: 1px solid var(--line); }
+.admin .version-list a { padding: 10px 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.admin .version-list a:hover, .admin .version-list a[aria-current="true"] { background: var(--paper); }
+.admin .version-list a[aria-current="true"] { box-shadow: inset 2px 0 0 var(--ink); }
+.admin .version-list span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.admin .version-list small { color: var(--muted); font-size: 12px; line-height: 16px; }

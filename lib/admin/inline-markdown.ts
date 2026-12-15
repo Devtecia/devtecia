@@ -17,7 +17,12 @@ const TOKEN = new RegExp([
 ].join('|'), 'gu');
 
 /** Only links a person can safely follow become links; anything else stays as written. */
+const INTERNAL = /^\/admin\/(notes|staff)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** True for a link to another note or to a person inside this panel. */
+export const isInternalHref = (href: string): boolean => INTERNAL.test(href);
+
 export function safeHref(raw: string): string | null {
+  if (INTERNAL.test(raw)) return raw;
   if (/^mailto:[^\s@]+@[^\s@]+$/i.test(raw)) return raw;
   try {
     const url = new URL(raw);

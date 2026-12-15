@@ -4,19 +4,20 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AdminSidebar from '../app/admin/(app)/admin-sidebar';
-import { PageContent, Subpages } from '../app/admin/(app)/notes/[id]/page-content';
+import Comments from '../app/admin/(app)/notes/[id]/comments';
+import { Backlinks, PageContent, Subpages } from '../app/admin/(app)/notes/[id]/page-content';
 import PageEditor from '../app/admin/(app)/notes/[id]/page-editor';
 import NotesNav from '../app/admin/(app)/notes/notes-nav';
 import { NewPageForm, PageArchiveButton, PageDuplicateButton } from '../app/admin/(app)/notes/page-forms';
 import { ArchivedPages, PageTree } from '../app/admin/(app)/notes/page-tree';
 import { InlineText } from '../app/admin/(app)/notes/inline-text';
-import { hasInlineFormat, parseInline, safeHref } from '../lib/admin/inline-markdown';
+import { hasInlineFormat, isInternalHref, parseInline, safeHref } from '../lib/admin/inline-markdown';
 import {
-  blocksToSave, changeText, cloneBlocks, ensureContent, formatSelection, hiddenBlocks, indentBlock, joinWithPrevious, moveBlockTo, normalizeIndents, numberBlocks, parsePasted, parsePastedLine, pasteLines, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
+  blocksToSave, changeText, cloneBlocks, ensureContent, formatSelection, hiddenBlocks, indentBlock, joinWithPrevious, moveBlockTo, normalizeIndents, numberBlocks, parsePasted, parsePastedLine, pasteLines, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock, insertImage, insertMention, mentionQuery, convertBlock,
 } from '../lib/admin/page-editing';
 import {
-  buildPageTree, descendantIds, isPageScope, moveTargets, pageAncestors, parseIcon, searchNotes, pageErrorMessage, parseBlocks, parseTitle,
-  type PageBlock, type PageSummary,
+  buildPageTree, descendantIds, isPageScope, moveTargets, pageAncestors, parseIcon, searchNotes, pageErrorMessage, parseBlocks, parseTitle, findBacklinks, formatMoment, imageIds, mentionOptions, noteHref, staffHref,
+  type MentionTarget, type PageBlock, type PageSummary,
 } from '../lib/admin/pages-input';
 
 const sql = readFileSync(new URL('../supabase/migrations/0006_organization_workspace.sql', import.meta.url), 'utf8');
@@ -210,7 +211,8 @@ test('slash lists block types and filters without accents', () => {
   assert.equal(slashQuery('/'), '');
   assert.equal(slashQuery('/sub'), 'sub');
   for (const value of ['', 'a/', '/a b', '//', ' /']) assert.equal(slashQuery(value), null, value);
-  assert.equal(slashOptions('').length, 12);
+  assert.equal(slashOptions('').length, 13);
+  assert.deepEqual(slashOptions('imag').map(option => option.type), ['image']);
   assert.deepEqual(slashOptions('titu').map(option => option.type), ['heading1', 'heading2', 'heading3']);
   assert.deepEqual(slashOptions('VIÑ').map(option => option.type), ['bullet']);
   assert.deepEqual(slashOptions('quote').map(option => option.type), ['quote']);
@@ -606,12 +608,15 @@ test('subpages can be added only while the page is active', () => {
 
 test('every write goes through the database function with the user session', () => {
   const actions = source('../app/admin/(app)/notes/actions.ts');
-  assert.equal(actions.match(/rpc\('mutate_organization_page'/g)?.length, 4);
-  assert.doesNotMatch(actions, /from\('organization_pages'\)/);
-  assert.doesNotMatch(actions, /createAdminClient|SUPABASE_SERVICE_ROLE_KEY/);
+  assert.equal(actions.match(/rpc\('mutate_organization_page'/g)?.length, 5);
+  assert.doesNotMatch(actions, /from\('organization_pages'\)\s*\.(insert|update|delete|upsert)/);
+  // The service key is used once, for pictures, and only after the user's own session proved access.
+  assert.equal(actions.match(/createAdminClient\(\)/g)?.length, 1);
+  assert.ok(actions.indexOf("from('organization_pages').select('id, archived_at')") < actions.indexOf('createAdminClient()'));
+  assert.ok(actions.indexOf("from('organization_pages').select('id, archived_at')") > actions.indexOf('export async function addNoteImage'));
   assert.match(actions, /parseBlocks\(input\.blocks\)/);
   assert.match(actions, /conflict: error\.code === '40001'/);
-  assert.equal(actions.match(/session\.status !== 'active'\) redirect\('\/admin\/login'\)/g)?.length, 4);
+  assert.equal(actions.match(/session\.status !== 'active'\) redirect\('\/admin\/login'\)/g)?.length, 7);
   assert.match(actions, /if \(session\.status !== 'active'\) return \[\];/);
 });
 
@@ -623,4 +628,173 @@ test('page routes validate ids and rely on row level security for privacy', () =
   assert.match(data, /import 'server-only'/);
   assert.doesNotMatch(data, /createAdminClient/);
   assert.match(source('../app/admin/(app)/notes/new/page.tsx'), /if \(!page \|\| page\.archived_at\) notFound\(\)/);
+});
+
+// --- Mentions, pictures, comments and history ---
+
+const sql9 = readFileSync(new URL('../supabase/migrations/0009_notes_history_comments_images.sql', import.meta.url), 'utf8');
+
+test('"@" is recognised only at the start of a word and before the caret', () => {
+  assert.deepEqual(mentionQuery('@', 1), { from: 0, query: '' });
+  assert.deepEqual(mentionQuery('hola @an', 8), { from: 5, query: 'an' });
+  assert.deepEqual(mentionQuery('hola @an y más', 8), { from: 5, query: 'an' });
+  assert.deepEqual(mentionQuery('(@x', 3), { from: 1, query: 'x' });
+  for (const [text, caret] of [['a@b', 3], ['hola @an y', 10], ['@a b', 4], ['[@Ana](x)', 9], ['sin nada', 8]] as const) assert.equal(mentionQuery(text, caret), null, text);
+});
+
+test('mention options match without accents and put names that start with the text first', () => {
+  const targets: MentionTarget[] = [
+    { kind: 'note', id: id(1), label: 'Plan de Ana' }, { kind: 'person', id: id(2), label: 'Ana Ruiz' }, { kind: 'person', id: id(3), label: 'Andrés' }, { kind: 'note', id: id(4), label: 'Cobros' },
+  ];
+  assert.deepEqual(mentionOptions(targets, 'ANA').map(target => target.label), ['Ana Ruiz', 'Plan de Ana']);
+  assert.deepEqual(mentionOptions(targets, 'andre').map(target => target.label), ['Andrés']);
+  assert.equal(mentionOptions(targets, '').length, 4);
+  assert.equal(mentionOptions(targets, '', 2).length, 2);
+  assert.deepEqual(mentionOptions(targets, 'zzz'), []);
+});
+
+test('a mention becomes an internal link and nothing in a name can break it', () => {
+  const edit = insertMention([block(1, 'paragraph', 'ver @an luego')], id(1), 4, 7, '@Ana [QA] (Ruiz)\nX', staffHref(id(9)));
+  assert.equal(edit.blocks[0].text, `ver [@Ana QA (Ruiz) X](/admin/staff/${id(9)})  luego`);
+  assert.equal(edit.focus?.at, edit.blocks[0].text.indexOf('  luego') + 1);
+  const nodes = parseInline(edit.blocks[0].text);
+  assert.equal(nodes.filter(node => node.kind === 'link').length, 1);
+  const empty = insertMention([block(1, 'paragraph', '@')], id(1), 0, 1, '  ', noteHref(id(2)));
+  assert.match(empty.blocks[0].text, /^\[enlace\]/);
+  assert.equal(insertMention([block(1, 'code', '@')], id(1), 0, 1, '@x', noteHref(id(2))).blocks[0].text, '@');
+});
+
+test('only links to notes and people inside the panel count as internal', () => {
+  assert.equal(safeHref(noteHref(id(1))), noteHref(id(1)));
+  assert.equal(safeHref(staffHref(id(1))), staffHref(id(1)));
+  assert.equal(isInternalHref(noteHref(id(1))), true);
+  for (const href of ['/admin/notes/abc', '/admin/tasks/' + id(1), '/admin/notes/' + id(1) + '/../x', '//evil.com/admin/notes/' + id(1), '/admin', 'javascript:alert(1)']) {
+    assert.equal(safeHref(href), null, href);
+    assert.equal(isInternalHref(href), false, href);
+  }
+  const inside = renderToStaticMarkup(createElement(InlineText, { text: `[@Ana](${staffHref(id(1))}) y [web](https://a.co)` }));
+  assert.match(inside, new RegExp(`<a class="page-mention" href="/admin/staff/${id(1)}">@Ana</a>`));
+  assert.match(inside, /<a href="https:\/\/a\.co\/" target="_blank" rel="noopener noreferrer">web<\/a>/);
+});
+
+test('backlinks list the other notes that link here, not code samples or the note itself', () => {
+  const note = (n: number, title: string, text: string, type: PageBlock['type'] = 'paragraph') => ({ id: id(n), title, icon: null, scope: 'shared' as const, blocks: [block(n, type, text)] });
+  const link = `[@X](${noteHref(id(1))})`;
+  const pages = [note(1, 'Destino', link), note(2, 'Zeta', `ver ${link}`), note(3, 'Alfa', link.toUpperCase()), note(4, 'Código', link, 'code'), note(5, 'Otra', `[@Y](${noteHref(id(7))})`)];
+  assert.deepEqual(findBacklinks(pages, id(1)).map(page => page.title), ['Alfa', 'Zeta']);
+  assert.deepEqual(findBacklinks(pages, id(8)), []);
+  const html = renderToStaticMarkup(createElement(Backlinks, { pages: findBacklinks(pages, id(1)) }));
+  assert.match(html, /Enlazada desde/);
+  assert.match(html, new RegExp(`href="/admin/notes/${id(2)}"`));
+  assert.equal(renderToStaticMarkup(createElement(Backlinks, { pages: [] })), '');
+});
+
+test('picture blocks need a valid picture id and other blocks may not carry one', () => {
+  const good = parseBlocks([{ id: id(1), type: 'image', text: 'Pie', image: id(5) }]);
+  assert.deepEqual(good, { ok: true, value: [{ id: id(1), type: 'image', text: 'Pie', image: id(5) }] });
+  assert.equal(parseBlocks([{ id: id(1), type: 'image', text: '' }]).ok, false);
+  assert.equal(parseBlocks([{ id: id(1), type: 'image', text: '', image: 'x' }]).ok, false);
+  assert.deepEqual(parseBlocks([{ id: id(1), type: 'paragraph', text: 'a', image: id(5) }]), { ok: true, value: [{ id: id(1), type: 'paragraph', text: 'a' }] });
+  assert.deepEqual(imageIds([block(1, 'image', '', { image: id(5) }), block(2, 'paragraph', 'a'), block(3, 'image', '', { image: id(5) }), block(4, 'image', '', { image: id(6) })]), [id(5), id(6)]);
+});
+
+test('a picture replaces an empty line or a slash query, and otherwise goes below', () => {
+  const empty = insertImage([block(1, 'paragraph', '', { indent: 1 })], id(1), id(5));
+  assert.deepEqual(empty.blocks, [{ id: id(1), type: 'image', text: '', image: id(5), indent: 1 }]);
+  const slash = insertImage([block(1, 'paragraph', '/imag')], id(1), id(5));
+  assert.deepEqual(texts(slash.blocks), ['image:']);
+  const below = insertImage([block(1, 'paragraph', 'texto'), block(2, 'paragraph', 'fin')], id(1), id(5));
+  assert.deepEqual(texts(below.blocks), ['paragraph:texto', 'image:', 'paragraph:fin']);
+  assert.equal(below.blocks[1].image, id(5));
+  assert.equal(below.focus?.id, below.blocks[1].id);
+  assert.equal(insertImage([block(1, 'paragraph', 'a')], id(9), id(5)).blocks.length, 1);
+});
+
+test('editing around a picture never loses it or leaks its id into text blocks', () => {
+  const picture = block(2, 'image', 'pie', { image: id(5) });
+  assert.equal(convertBlock(picture, 'paragraph').image, undefined);
+  assert.equal(joinWithPrevious([block(1, 'paragraph', 'a'), picture], id(2)), null);
+  const split = splitBlock([picture], id(2), 1);
+  assert.deepEqual(texts(split.blocks), ['image:pie', 'paragraph:']);
+  assert.equal(split.blocks[0].image, id(5));
+  assert.equal(pasteLines([picture], id(2), 0, 0, 'uno\ndos'), null);
+  const after = joinWithPrevious([picture, block(3, 'paragraph', 'texto')], id(3));
+  assert.ok(after === null || after.blocks.some(item => item.type === 'image' && item.image === id(5)));
+});
+
+test('reading view shows pictures with their caption and says when one is missing', () => {
+  const blocks = [block(1, 'image', 'Pantalla **nueva**', { image: id(5) }), block(2, 'image', '', { image: id(6) })];
+  const html = renderToStaticMarkup(createElement(PageContent, { blocks, images: { [id(5)]: { url: 'https://x.test/a.webp?token=1', width: 800, height: 400 } } }));
+  assert.match(html, /<img[^>]*src="https:\/\/x\.test\/a\.webp\?token=1"[^>]*width="800"[^>]*height="400"/);
+  assert.match(html, /alt="Pantalla \*\*nueva\*\*"/);
+  assert.match(html, /<figcaption>Pantalla <strong>nueva<\/strong><\/figcaption>/);
+  assert.match(html, /Esta imagen no está disponible\./);
+  assert.equal(html.match(/<img/g)?.length, 1);
+});
+
+test('the editor offers pictures and mentions only when it was given them', () => {
+  const base = { page: { id: id(9), version: 1, parent_id: null, title: 'Nota', blocks: [block(1, 'image', 'pie', { image: id(5) })] }, save: async () => ({ ok: true as const }) };
+  const without = renderToStaticMarkup(createElement(PageEditor, base));
+  assert.doesNotMatch(without, /type="file"/);
+  assert.match(without, /Esta imagen no está disponible\./);
+  const withPictures = renderToStaticMarkup(createElement(PageEditor, {
+    ...base, images: { [id(5)]: { url: 'https://x.test/a.webp', width: 10, height: 10 } }, uploadImage: async () => ({ ok: false as const, message: 'x' }),
+  }));
+  assert.match(withPictures, /<input[^>]*type="file"[^>]*accept="image\/jpeg,image\/png,image\/webp"/);
+  assert.match(withPictures, /<img[^>]*class="page-block-image"[^>]*alt="pie"/);
+});
+
+test('comments show who wrote them, hide deletion from others and announce an empty thread', () => {
+  const noop = async () => ({});
+  const comments = [
+    { id: id(1), author: 'Ana <b>', mine: false, body: 'Falta el precio\nde la fase 2', resolved: false, created_at: '2026-12-15T20:07:00Z' },
+    { id: id(2), author: 'Tú', mine: true, body: 'Listo', resolved: true, created_at: '2026-12-15T21:00:00Z' },
+  ];
+  const html = renderToStaticMarkup(createElement(Comments, { pageId: id(9), comments, isAdmin: false, add: noop, change: noop }));
+  assert.match(html, /Ana &lt;b&gt;/);
+  assert.match(html, /15 dic 2026, 3:07 p\. m\./);
+  assert.equal(html.match(/value="delete"/g)?.length, 1);
+  assert.match(html, /aria-label="Resolver el comentario de Ana &lt;b&gt;"/);
+  assert.match(html, /aria-label="Reabrir el comentario de Tú"/);
+  assert.match(html, /maxLength="2000"/);
+  const admin = renderToStaticMarkup(createElement(Comments, { pageId: id(9), comments, isAdmin: true, add: noop, change: noop }));
+  assert.equal(admin.match(/value="delete"/g)?.length, 2);
+  assert.match(renderToStaticMarkup(createElement(Comments, { pageId: id(9), comments: [], isAdmin: false, add: noop, change: noop })), /Nadie ha comentado esta nota\./);
+});
+
+test('moments are shown in Bogotá time and bad values do not crash', () => {
+  assert.equal(formatMoment('2026-12-15T20:07:00Z'), '15 dic 2026, 3:07 p. m.');
+  assert.equal(formatMoment('2026-01-01T03:30:00Z'), '31 dic 2025, 10:30 p. m.');
+  for (const value of [null, undefined, '', 'nope']) assert.equal(formatMoment(value), '');
+});
+
+test('history, comments and pictures are read-only tables written by guarded functions', () => {
+  for (const table of ['organization_page_versions', 'organization_page_comments', 'organization_page_images']) {
+    assert.match(sql9, new RegExp(`alter table public\\.${table} enable row level security`));
+    assert.match(sql9, new RegExp(`revoke all on (table )?public\\.${table} from (public, )?anon`));
+    assert.doesNotMatch(sql9, new RegExp(`grant[^;]*(insert|update|delete)[^;]*on (table )?public\\.${table} to authenticated`));
+  }
+  assert.match(sql9, /can_read_organization_page/);
+  for (const fn of ['add_organization_page_comment', 'resolve_organization_page_comment', 'delete_organization_page_comment']) {
+    assert.match(sql9, new RegExp(`function public\\.${fn}\\([^)]*\\)[\\s\\S]*?security definer set search_path = pg_catalog, public`));
+    assert.match(sql9, new RegExp(`revoke all on function public\\.${fn}\\([^)]*\\) from public`));
+  }
+  assert.match(sql9, /'note-images'/);
+  assert.match(sql9, /image\/webp/);
+  assert.match(sql9, /interval '10 minutes'/);
+});
+
+test('history and comments stay hidden until the database has them, and restore keeps a copy', () => {
+  const detail = source('../app/admin/(app)/notes/[id]/page.tsx');
+  assert.match(detail, /uploadImage=\{images === null \? undefined : addNoteImage\}/);
+  assert.match(detail, /comments === null \? null/);
+  const extras = source('../lib/admin/note-extras.ts');
+  assert.match(extras, /import 'server-only'/);
+  assert.doesNotMatch(extras, /createAdminClient/);
+  const actions = source('../app/admin/(app)/notes/actions.ts');
+  assert.match(actions, /snapshot: true/);
+  assert.match(actions, /processTaskImage/);
+  assert.match(actions, /MAX_NOTE_IMAGES/);
+  const history = source('../app/admin/(app)/notes/[id]/history/page.tsx');
+  assert.match(history, /if \(!isUuid\(id\) \|\| \(selected !== undefined && !isUuid\(selected\)\)\) notFound\(\)/);
 });

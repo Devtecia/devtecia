@@ -2,10 +2,11 @@ import { isUuid } from './task-input';
 
 export const BLOCK_TYPES = {
   paragraph: 'Texto', heading1: 'Título', heading2: 'Subtítulo', heading3: 'Título pequeño', bullet: 'Viñeta', numbered: 'Lista numerada',
-  checklist: 'Tarea', toggle: 'Desplegable', quote: 'Cita', callout: 'Destacado', code: 'Código', divider: 'Separador',
+  checklist: 'Tarea', toggle: 'Desplegable', quote: 'Cita', callout: 'Destacado', code: 'Código', image: 'Imagen', divider: 'Separador',
 } as const;
 export type BlockType = keyof typeof BLOCK_TYPES;
-export type PageBlock = { id: string; type: BlockType; text: string; checked?: boolean; indent?: number };
+/** `image` is the id of a stored picture; the block's text is then its caption. */
+export type PageBlock = { id: string; type: BlockType; text: string; checked?: boolean; indent?: number; image?: string };
 
 export const PAGE_SCOPES = { shared: 'Compartida', personal: 'Personal' } as const;
 export type PageScope = keyof typeof PAGE_SCOPES;
@@ -48,7 +49,11 @@ export function parseBlocks(raw: unknown): { ok: true; value: PageBlock[] } | { 
       return { ok: false, message: 'No pudimos leer el contenido de la nota.' };
     }
     const nesting = block.indent ? { indent: block.indent } : {};
-    if (type === 'checklist') value.push({ id, type, text: block.text, checked: block.checked === true, ...nesting });
+    if (type === 'image') {
+      if (!isUuid(block.image)) return { ok: false, message: 'No pudimos leer el contenido de la nota.' };
+      value.push({ id, type, text: block.text, image: block.image.toLowerCase(), ...nesting });
+    }
+    else if (type === 'checklist') value.push({ id, type, text: block.text, checked: block.checked === true, ...nesting });
     else value.push({ id, type, text: type === 'divider' ? '' : block.text, ...nesting });
   }
   if (new TextEncoder().encode(JSON.stringify(value)).length > MAX_INPUT_BYTES) return { ok: false, message: 'La nota es demasiado larga. Divídela en subnotas.' };
@@ -159,3 +164,39 @@ export function searchNotes(pages: Pick<OrganizationPage, 'id' | 'title' | 'icon
   }
   return hits.sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title, 'es')).slice(0, limit).map(({ rank: _rank, ...hit }) => hit);
 }
+
+export const noteHref = (id: string) => `/admin/notes/${id}`;
+export const staffHref = (id: string) => `/admin/staff/${id}`;
+
+/** Notes whose content links to the given one, for the "linked from" list. */
+export function findBacklinks(pages: Pick<OrganizationPage, 'id' | 'title' | 'icon' | 'scope' | 'blocks'>[], id: string): Pick<PageSummary, 'id' | 'title' | 'icon' | 'scope'>[] {
+  const needle = `](${noteHref(id)})`.toLowerCase();
+  return pages
+    .filter(page => page.id !== id && Array.isArray(page.blocks) && page.blocks.some(block => typeof block?.text === 'string' && block.type !== 'code' && block.text.toLowerCase().includes(needle)))
+    .map(({ id: pageId, title, icon, scope }) => ({ id: pageId, title, icon: icon ?? null, scope }))
+    .sort((a, b) => a.title.localeCompare(b.title, 'es'));
+}
+
+export type MentionTarget = { kind: 'note' | 'person'; id: string; label: string; icon?: string | null; detail?: string };
+/** Options for the "@" menu: notes and people whose name has the typed text. */
+export function mentionOptions(targets: MentionTarget[], query: string, limit = 8): MentionTarget[] {
+  const needle = fold(query);
+  return targets
+    .filter(target => fold(target.label).includes(needle))
+    .sort((a, b) => Number(fold(b.label).startsWith(needle)) - Number(fold(a.label).startsWith(needle)) || a.label.localeCompare(b.label, 'es'))
+    .slice(0, limit);
+}
+/** Ids of the pictures a note shows. */
+export const imageIds = (blocks: PageBlock[]): string[] => [...new Set(blocks.flatMap(block => block.type === 'image' && block.image ? [block.image] : []))];
+
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** "15 dic 2026, 3:07 p. m." in the team's time zone. Built by hand so server and browser print the same. */
+export function formatMoment(iso: string | null | undefined, timeZone = 'America/Bogota'): string {
+  const time = Date.parse(iso ?? '');
+  if (!Number.isFinite(time)) return '';
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(time).map(part => [part.type, part.value]));
+  const hour = Number(parts.hour);
+  return `${Number(parts.day)} ${MONTHS[Number(parts.month) - 1]} ${parts.year}, ${hour % 12 || 12}:${parts.minute} ${hour < 12 ? 'a. m.' : 'p. m.'}`;
+}
+export const MAX_COMMENT = 2000;

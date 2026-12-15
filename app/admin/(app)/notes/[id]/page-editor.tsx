@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
 import {
-  blocksToSave, changeText, ensureContent, formatSelection, hiddenBlocks, indentBlock, joinWithPrevious, moveBlock, moveBlockTo, normalizeIndents, numberBlocks, pasteLines, removeBlock,
-  setBlockType, slashOptions, slashQuery, splitBlock,
+  blocksToSave, changeText, ensureContent, formatSelection, hiddenBlocks, indentBlock, insertImage, insertMention, joinWithPrevious, mentionQuery, moveBlock, moveBlockTo, normalizeIndents,
+  numberBlocks, pasteLines, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
   type Edit, type Focus, type InlineFormat,
 } from '../../../../../lib/admin/page-editing';
-import { BLOCK_TYPES, MAX_BLOCK_TEXT, MAX_TITLE, type BlockType, type MoveTarget, type PageBlock } from '../../../../../lib/admin/pages-input';
+import {
+  BLOCK_TYPES, MAX_BLOCK_TEXT, MAX_TITLE, mentionOptions, noteHref, staffHref, type BlockType, type MentionTarget, type MoveTarget, type PageBlock,
+} from '../../../../../lib/admin/pages-input';
+import { compressTaskImage } from '../../../../../lib/admin/task-image-client';
 import type { SavePageResult } from '../actions';
 import { InlineText } from '../inline-text';
 
@@ -17,12 +20,21 @@ type Props = {
   autosaveDelay?: number;
   /** Notes this one can be moved into. Omit to hide the move control. */
   moveTargets?: MoveTarget[];
+  /** Notes and people offered when typing "@". */
+  mentionTargets?: MentionTarget[];
+  /** Pictures already in the note, by id. */
+  images?: Record<string, EditorImage>;
+  /** Stores a picture. Omit when pictures are not available, which hides the option. */
+  uploadImage?: (pageId: string, form: FormData) => Promise<{ ok: true; id: string; image: EditorImage } | { ok: false; message: string }>;
+  /** Shrinks a picture before sending it (replaced in tests). */
+  prepareImage?: (file: File) => Promise<File>;
 };
+type EditorImage = { url: string; width: number; height: number };
 type Status = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
 
 const PLACEHOLDERS: Record<BlockType, string> = {
   paragraph: 'Escribe, o pulsa / para elegir un bloque', heading1: 'Título', heading2: 'Subtítulo', heading3: 'Título pequeño', bullet: 'Lista',
-  numbered: 'Lista', checklist: 'Por hacer', toggle: 'Desplegable', quote: 'Cita', callout: 'Algo que destacar', code: 'Código', divider: '',
+  numbered: 'Lista', checklist: 'Por hacer', toggle: 'Desplegable', quote: 'Cita', callout: 'Algo que destacar', code: 'Código', image: 'Escribe un pie de foto', divider: '',
 };
 const ICONS = ['📌', '📝', '📄', '📚', '📁', '🗂️', '✅', '🎯', '💡', '🚀', '⭐', '🔥', '⚙️', '🛠️', '🧩', '🔒', '🔑', '💰', '🧾', '📊', '📈', '📅', '⏰', '📣',
   '💬', '👥', '🤝', '🧑‍💻', '🎨', '🖥️', '📱', '🌐', '🛒', '📦', '🚚', '🏠', '🎓', '❓', '⚠️', '❤️'];
@@ -37,13 +49,18 @@ const TYPING_PAUSE = 700;
 const fit = (area: HTMLTextAreaElement) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
 const STATUS_TEXT: Record<Status, string> = { saved: 'Guardado', dirty: 'Sin guardar', saving: 'Guardando…', error: 'No se guardó', conflict: 'No se guardó' };
 
-export default function PageEditor({ page, save, autosaveDelay = 1200, moveTargets }: Props) {
+export default function PageEditor({ page, save, autosaveDelay = 1200, moveTargets, mentionTargets = [], images = {}, uploadImage, prepareImage = compressTaskImage }: Props) {
   const [title, setTitle] = useState(page.title);
   const [blocks, setBlocks] = useState<PageBlock[]>(() => ensureContent(page.blocks));
   const [status, setStatus] = useState<Status>('saved');
   const [error, setError] = useState('');
   const [menuId, setMenuId] = useState<string | null>(null);
   const [slash, setSlash] = useState<{ id: string; index: number; closed?: boolean } | null>(null);
+  const [mention, setMention] = useState<{ id: string; from: number; query: string; index: number } | null>(null);
+  const [pictures, setPictures] = useState(images);
+  const [upload, setUpload] = useState<{ busy: boolean; message?: string }>({ busy: false });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pictureFor = useRef<string | null>(null);
   const [parentId, setParentId] = useState(page.parent_id);
   const [icon, setIcon] = useState<string | null>(page.icon ?? null);
   const [picking, setPicking] = useState(false);
@@ -202,7 +219,18 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
       return;
     }
 
-    const options = slash?.id === block.id && !slash.closed ? slashOptions(slashQuery(block.text) ?? '') : [];
+    const found = mention?.id === block.id ? people(mention.query) : [];
+    if (found.length) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMention({ ...mention!, index: (Math.min(mention!.index, found.length - 1) + (event.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length });
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); pickMention(block, found[Math.min(mention!.index, found.length - 1)]); return; }
+      if (event.key === 'Escape') { event.preventDefault(); setMention(null); return; }
+    }
+
+    const options = slash?.id === block.id && !slash.closed ? typesFor(block.text) : [];
     if (options.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -212,8 +240,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
       }
       if (event.key === 'Enter' || event.key === 'Tab') {
         event.preventDefault();
-        setSlash(null);
-        apply(setBlockType(blocks, block.id, options[Math.min(slash!.index, options.length - 1)].type, ''));
+        pickType(block, options[Math.min(slash!.index, options.length - 1)].type);
         return;
       }
       if (event.key === 'Escape') { event.preventDefault(); setSlash({ ...slash!, closed: true }); return; }
@@ -241,7 +268,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
       if (edit) { event.preventDefault(); apply(edit); }
       return;
     }
-    if (event.key === 'Delete' && block.type === 'divider') { event.preventDefault(); apply(removeBlock(blocks, block.id)); return; }
+    if (event.key === 'Delete' && (block.type === 'divider' || (block.type === 'image' && block.text === ''))) { event.preventDefault(); apply(removeBlock(blocks, block.id)); return; }
     // Arrows walk through what is on screen, skipping blocks folded inside a closed toggle.
     const place = shown.findIndex(item => item.id === block.id);
     if (event.key === 'ArrowUp' && start === 0 && end === 0 && place > 0) { event.preventDefault(); focusBlock(shown[place - 1].id, -1); return; }
@@ -252,9 +279,53 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
     }
   };
 
-  const onText = (block: PageBlock, text: string) => {
+  // "Imagen" is offered only when pictures can be stored.
+  const typesFor = (text: string) => slashOptions(slashQuery(text) ?? '').filter(option => option.type !== 'image' || uploadImage);
+  const people = (query: string) => mentionOptions(mentionTargets, query);
+
+  const onText = (block: PageBlock, text: string, caret: number) => {
     setSlash(slashQuery(text) !== null ? { id: block.id, index: 0 } : null);
+    const typed = block.type === 'code' || mentionTargets.length === 0 ? null : mentionQuery(text, caret);
+    setMention(typed ? { id: block.id, from: typed.from, query: typed.query, index: 0 } : null);
     apply(changeText(blocks, block.id, text), `text:${block.id}`);
+  };
+  const pickMention = (block: PageBlock, target: MentionTarget) => {
+    if (!mention) return;
+    const label = target.kind === 'person' ? `@${target.label}` : `${target.icon ? `${target.icon} ` : ''}${target.label}`;
+    setMention(null);
+    apply(insertMention(blocks, block.id, mention.from, mention.from + 1 + mention.query.length, label, target.kind === 'person' ? staffHref(target.id) : noteHref(target.id)));
+  };
+  const pickType = (block: PageBlock, type: BlockType) => {
+    setSlash(null);
+    if (type !== 'image') { apply(setBlockType(blocks, block.id, type, '')); return; }
+    // A picture needs a file first: the block is added once the file is stored.
+    pictureFor.current = block.id;
+    fileRef.current?.click();
+  };
+  const addPicture = async (file: File | null | undefined, blockId: string | null) => {
+    if (!file || !uploadImage || upload.busy) return;
+    setUpload({ busy: true });
+    try {
+      const form = new FormData();
+      form.set('image', await prepareImage(file));
+      const result = await uploadImage(page.id, form);
+      if (!result.ok) { setUpload({ busy: false, message: result.message }); return; }
+      setPictures(current => ({ ...current, [result.id]: result.image }));
+      // Typing may have gone on while the picture travelled, so it lands in the blocks as they are now.
+      const current = latest.current.blocks;
+      const anchor = current.some(item => item.id === blockId) ? blockId! : current[current.length - 1].id;
+      const edit = insertImage(current, anchor, result.id);
+      if (edit.blocks === current) { setUpload({ busy: false, message: 'La nota ya tiene el máximo de bloques.' }); return; }
+      history.current.past = [...history.current.past.slice(-HISTORY_LIMIT + 1), current];
+      history.current.future = [];
+      history.current.key = '';
+      if (edit.focus) focusRef.current = edit.focus;
+      setBlocks(normalizeIndents(edit.blocks));
+      touch();
+      setUpload({ busy: false });
+    } catch (problem) {
+      setUpload({ busy: false, message: problem instanceof Error && problem.message ? problem.message : 'No pudimos subir la imagen. Intenta de nuevo.' });
+    }
   };
 
   const onDrop = (event: DragEvent) => {
@@ -334,8 +405,11 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
           if (hidden.has(block.id)) return null;
           const position = `bloque ${index + 1}`;
           const folded = block.type === 'toggle' && closed.has(block.id);
-          const options = slash?.id === block.id && !slash.closed ? slashOptions(slashQuery(block.text) ?? '') : [];
+          const options = slash?.id === block.id && !slash.closed ? typesFor(block.text) : [];
           const active = options.length ? Math.min(slash!.index, options.length - 1) : -1;
+          const found = mention?.id === block.id ? people(mention.query) : [];
+          const chosen = found.length ? Math.min(mention!.index, found.length - 1) : -1;
+          const picture = block.type === 'image' && block.image ? pictures[block.image] : undefined;
           return (
             <li key={block.id} className={`page-block page-block--${block.type}`} data-checked={block.type === 'checklist' ? block.checked === true : undefined}
               style={block.indent ? { '--indent': block.indent } as CSSProperties : undefined}
@@ -374,6 +448,11 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
                     <span aria-hidden="true">{folded ? '▸' : '▾'}</span>
                   </button>
                 ) : null}
+                {block.type === 'image' ? (
+                  picture
+                    ? <img className="page-block-image" src={picture.url} width={picture.width} height={picture.height} alt={block.text || 'Imagen de la nota'} loading="lazy" decoding="async" draggable={false} />
+                    : <p className="page-block-image page-block-image--missing">Esta imagen no está disponible.</p>
+                ) : null}
                 {block.type === 'divider' ? (
                   <div id={`block-${block.id}`} className="page-block-divider" role="separator" tabIndex={0} aria-label={`Separador, ${position}. Suprimir para quitarlo.`}
                     onKeyDown={event => onKeyDown(event, block, index)}><hr /></div>
@@ -383,7 +462,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
                     spellCheck={block.type === 'code' ? false : undefined}
                     aria-label={`${BLOCK_TYPES[block.type]}, ${position}`} aria-autocomplete={options.length ? 'list' : undefined}
                     aria-controls={options.length ? `slash-${block.id}` : undefined} aria-activedescendant={options.length ? `slash-${block.id}-${options[active].type}` : undefined}
-                    onChange={event => onText(block, event.target.value)}
+                    onChange={event => onText(block, event.target.value, event.target.selectionStart)}
                     onKeyDown={event => onKeyDown(event, block, index)}
                     onFocus={event => fit(event.currentTarget)}
                     onSelect={event => {
@@ -391,10 +470,12 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
                       setSelection(from !== to ? { id: block.id, start: from, end: to } : null);
                     }}
                     onPaste={event => {
+                      const pasted = [...event.clipboardData.files].find(file => file.type.startsWith('image/'));
+                      if (pasted && uploadImage) { event.preventDefault(); void addPicture(pasted, block.id); return; }
                       const edit = pasteLines(blocks, block.id, event.currentTarget.selectionStart, event.currentTarget.selectionEnd, event.clipboardData.getData('text/plain'));
                       if (edit) { event.preventDefault(); apply(edit); }
                     }}
-                    onBlur={() => { setSelection(null); if (slash?.id === block.id) setSlash({ ...slash, closed: true }); }} />
+                    onBlur={() => { setSelection(null); setMention(null); if (slash?.id === block.id) setSlash({ ...slash, closed: true }); }} />
                     {/* Formatted view shown while the block is not being edited; the text area holds the markdown. */}
                     {block.type === 'code' ? null : <div className="page-block-preview" aria-hidden="true"><InlineText text={block.text} focusable={false} /></div>}
                   </div>
@@ -417,8 +498,21 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
                 <ul className="page-slash" id={`slash-${block.id}`} role="listbox" aria-label="Tipo de bloque">
                   {options.map((option, optionIndex) => (
                     <li key={option.type} id={`slash-${block.id}-${option.type}`} role="option" aria-selected={optionIndex === active}
-                      onMouseDown={event => { event.preventDefault(); setSlash(null); apply(setBlockType(blocks, block.id, option.type, '')); }}>
+                      onMouseDown={event => { event.preventDefault(); pickType(block, option.type); }}>
                       {option.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+
+              {found.length ? (
+                <ul className="page-slash page-mentions" role="listbox" aria-label="Mencionar una nota o una persona">
+                  {found.map((target, targetIndex) => (
+                    <li key={`${target.kind}-${target.id}`} role="option" aria-selected={targetIndex === chosen}
+                      onMouseDown={event => { event.preventDefault(); pickMention(block, target); }}>
+                      <span aria-hidden="true">{target.kind === 'person' ? '@' : target.icon ?? '📄'}</span>
+                      <span>{target.label}</span>
+                      {target.detail ? <small>{target.detail}</small> : null}
                     </li>
                   ))}
                 </ul>
@@ -427,12 +521,17 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
               {menuId === block.id ? (
                 <div className="page-block-menu" role="menu" aria-label={`Opciones del ${position}`}
                   onKeyDown={event => { if (event.key === 'Escape') { setMenuId(null); focusBlock(block.id, -1); } }}>
-                  <p>Convertir en</p>
-                  {(Object.keys(BLOCK_TYPES) as BlockType[]).map(type => (
-                    <button key={type} type="button" role="menuitemradio" aria-checked={block.type === type}
-                      onClick={() => { setMenuId(null); apply(setBlockType(blocks, block.id, type)); }}>{BLOCK_TYPES[type]}</button>
-                  ))}
-                  <hr />
+                  {/* A picture cannot become text, nor text a picture, so neither is offered. */}
+                  {block.type === 'image' ? null : (
+                    <>
+                      <p>Convertir en</p>
+                      {(Object.keys(BLOCK_TYPES) as BlockType[]).filter(type => type !== 'image').map(type => (
+                        <button key={type} type="button" role="menuitemradio" aria-checked={block.type === type}
+                          onClick={() => { setMenuId(null); apply(setBlockType(blocks, block.id, type)); }}>{BLOCK_TYPES[type]}</button>
+                      ))}
+                      <hr />
+                    </>
+                  )}
                   <button type="button" role="menuitem" disabled={indentBlock(blocks, block.id, 1).blocks === blocks} onClick={() => { setMenuId(null); apply(indentBlock(blocks, block.id, 1)); }}>Meter un nivel</button>
                   <button type="button" role="menuitem" disabled={!block.indent} onClick={() => { setMenuId(null); apply(indentBlock(blocks, block.id, -1)); }}>Sacar un nivel</button>
                   <button type="button" role="menuitem" disabled={index === 0} onClick={() => { setMenuId(null); apply(moveBlock(blocks, block.id, -1)); }}>Subir</button>
@@ -445,6 +544,18 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
         })}
       </ol>
 
+      {uploadImage ? (
+        <input ref={fileRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" tabIndex={-1} aria-label="Elegir una imagen para la nota"
+          onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void addPicture(file, pictureFor.current); }} />
+      ) : null}
+      {upload.busy ? <p role="status" className="form-message page-editor-upload">Subiendo imagen…</p> : null}
+      {upload.message ? (
+        <div role="alert" className="form-message form-message--error page-editor-error">
+          <span>{upload.message}</span>
+          <button className="button button--small" type="button" onClick={() => setUpload({ busy: false })}>Cerrar</button>
+        </div>
+      ) : null}
+
       {/* Clicking the empty space under the content continues writing at the end. */}
       <div className="page-editor-tail" aria-hidden="true" onClick={() => {
         if (last.type === 'paragraph' && last.text === '') focusBlock(last.id, 0);
@@ -452,7 +563,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200, moveTarge
       }} />
 
       <p className="field-hint page-editor-help">
-        Enter crea una línea nueva, <kbd>/</kbd> abre los tipos de bloque y <kbd>Tab</kbd> mete la línea un nivel. Atajos al empezar una línea: <kbd>#</kbd> título, <kbd>-</kbd> lista, <kbd>1.</kbd> numerada, <kbd>[]</kbd> tarea, <kbd>&gt;&gt;</kbd> desplegable, <kbd>&gt;</kbd> cita, <kbd>!</kbd> destacado, <kbd>```</kbd> código, <kbd>---</kbd> separador. Dentro del texto: <kbd>**negrita**</kbd>, <kbd>*cursiva*</kbd>, <kbd>`código`</kbd>, <kbd>~~tachado~~</kbd> y <kbd>[texto](enlace)</kbd>, o selecciona el texto para ver la barra de formato. Ctrl+Z deshace.
+        Enter crea una línea nueva, <kbd>/</kbd> abre los tipos de bloque y <kbd>Tab</kbd> mete la línea un nivel. Atajos al empezar una línea: <kbd>#</kbd> título, <kbd>-</kbd> lista, <kbd>1.</kbd> numerada, <kbd>[]</kbd> tarea, <kbd>&gt;&gt;</kbd> desplegable, <kbd>&gt;</kbd> cita, <kbd>!</kbd> destacado, <kbd>```</kbd> código, <kbd>---</kbd> separador. <kbd>@</kbd> enlaza otra nota o menciona a alguien{uploadImage ? ', y puedes pegar una imagen o elegir Imagen en el menú' : ''}. Dentro del texto: <kbd>**negrita**</kbd>, <kbd>*cursiva*</kbd>, <kbd>`código`</kbd>, <kbd>~~tachado~~</kbd> y <kbd>[texto](enlace)</kbd>, o selecciona el texto para ver la barra de formato. Ctrl+Z deshace.
       </p>
     </div>
   );

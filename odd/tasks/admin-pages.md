@@ -33,7 +33,11 @@ Production already had migration `0006 organization_workspace` (table `organizat
 - `/admin/notes/new`: new page or subpage (a subpage inherits the scope).
 - `/admin/notes/[id]`: block editor, subpages, archive; archived pages are read only.
 
-Later: images, links between notes, comments, history, formatting that stays rendered while typing.
+Batch 3 (needs migration `0009`): pictures inside notes (private bucket `note-images`, re-encoded to WebP on the server, signed URLs), `@` to link another note or mention a person, "Enlazada desde" backlinks, comments with resolve/reopen, and version history with restore (a copy at most every 10 minutes per person, latest 50 kept). Each of these sections is hidden while the migration is missing, so the code can ship first.
+
+Known limits: a picture removed from a note stays in storage; a mention keeps the title or name it had when it was inserted; pictures need `SUPABASE_SERVICE_ROLE_KEY` on the server.
+
+Later: formatting that stays rendered while typing.
 
 ## Verification
 - `npx tsx --test tests/*.test.ts` all passing (`tests/admin-pages.test.ts` covers this unit); `npx tsc --noEmit` exit 0; `npm run build` ok.
@@ -41,6 +45,9 @@ Later: images, links between notes, comments, history, formatting that stays ren
 - Visual: index and editor rendered with `admin.css` at 1280 and 375 px, no horizontal overflow.
 
 - Migration `0008` ran first in PGlite on top of `0001`, `0006` and `0007` with data created before it (28 checks): existing notes untouched, a client that sends no icon still saves, new types and indent stored, bad indents and icons refused, version guard, privacy of personal notes, grants and definer kept.
+
+- Migration `0009` ran in PGlite on top of `0001`, `0006`–`0008` with a stubbed `storage` schema (40 checks): old clients still save, history throttle, forced copy on restore, pruning to 50, privacy of personal notes, comment permissions, picture visibility, grants and definer.
+- Batch 3 in Chrome with a stub upload: 28 checks for mentions and pictures. Comments and history were only rendered statically, not clicked.
 
 ## Not verified
 - No authenticated browser session exercised the pages against production.
