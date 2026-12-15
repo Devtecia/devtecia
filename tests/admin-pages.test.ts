@@ -9,6 +9,9 @@ import PageEditor from '../app/admin/(app)/pages/[id]/page-editor';
 import { NewPageForm, PageArchiveButton } from '../app/admin/(app)/pages/page-forms';
 import { ArchivedPages, PageTree } from '../app/admin/(app)/pages/page-tree';
 import {
+  blocksToSave, changeText, ensureContent, joinWithPrevious, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
+} from '../lib/admin/page-editing';
+import {
   buildPageTree, groupBlocks, isPageScope, pageAncestors, pageErrorMessage, parseBlocks, parseTitle,
   type PageBlock, type PageSummary,
 } from '../lib/admin/pages-input';
@@ -148,19 +151,120 @@ test('archive button names the page it acts on', () => {
   assert.match(html, /button--danger/);
 });
 
-test('editor labels every control and starts with nothing to save', () => {
+test('editor shows the content inline with no type pickers in the way', () => {
   const blocks = [block(1, 'heading1', 'Proceso'), block(2, 'checklist', 'Enviar factura', { checked: true }), block(3, 'divider'), block(4, 'paragraph', 'línea 1\nlínea 2')];
   const html = renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 2, parent_id: null, title: 'Cobros', blocks }, save: async () => ({ ok: true as const }) }));
   assert.match(html, /<label for="page-editor-title" class="visually-hidden">Título de la página<\/label>/);
   assert.match(html, /value="Cobros"/);
   assert.match(html, /aria-label="Título, bloque 1"/);
-  assert.match(html, /type="checkbox"[^>]*checked=""[^>]*aria-label="Marcar como hecho, bloque 2"|aria-label="Marcar como hecho, bloque 2"[^>]*checked=""/);
-  assert.match(html, /<hr aria-label="Separador, bloque 3"\/>/);
-  assert.match(html, /rows="2"[^>]*aria-label="Texto, bloque 4"|aria-label="Texto, bloque 4"[^>]*rows="2"/);
-  assert.match(html, /aria-label="Subir bloque 1"|disabled=""[^>]*aria-label="Subir bloque 1"/);
-  assert.equal(html.match(/aria-label="Eliminar bloque \d"/g)?.length, 4);
-  assert.match(html, /<button class="button button--primary" type="submit" disabled=""/);
-  assert.match(renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 1, parent_id: null, title: 'Nueva', blocks: [] }, save: async () => ({ ok: true as const }) })), /Esta página está vacía/);
+  assert.match(html, /aria-label="Marcar como hecho, bloque 2"/);
+  assert.match(html, /role="separator"[^>]*aria-label="Separador, bloque 3/);
+  assert.match(html, /aria-label="Texto, bloque 4"/);
+  assert.equal(html.match(/aria-label="Opciones del bloque \d" aria-haspopup="menu" aria-expanded="false"/g)?.length, 4);
+  assert.doesNotMatch(html, /<select|role="menu"|role="listbox"/);
+  assert.match(html, /role="status"[^>]*>Guardado</);
+  assert.match(html, /<kbd>\/<\/kbd> abre los tipos de bloque/);
+});
+
+test('an empty page opens with one line ready to type', () => {
+  const html = renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 1, parent_id: null, title: 'Nueva', blocks: [] }, save: async () => ({ ok: true as const }) }));
+  assert.equal(html.match(/<textarea/g)?.length, 1);
+  assert.match(html, /placeholder="Escribe, o pulsa \/ para elegir un bloque"/);
+});
+
+// --- Editing operations (the keyboard behavior itself was also run in a real browser) ---
+
+const texts = (blocks: PageBlock[]) => blocks.map(item => `${item.type}:${item.text}`);
+
+test('shortcuts at the start of a plain line pick the block type', () => {
+  assert.deepEqual(matchShortcut('# Hola'), { type: 'heading1', text: 'Hola' });
+  assert.deepEqual(matchShortcut('## '), { type: 'heading2', text: '' });
+  assert.deepEqual(matchShortcut('- uno'), { type: 'bullet', text: 'uno' });
+  assert.deepEqual(matchShortcut('* uno'), { type: 'bullet', text: 'uno' });
+  assert.deepEqual(matchShortcut('[] x'), { type: 'checklist', text: 'x' });
+  assert.deepEqual(matchShortcut('[ ] x'), { type: 'checklist', text: 'x' });
+  assert.deepEqual(matchShortcut('[X] x'), { type: 'checklist', text: 'x', checked: true });
+  assert.deepEqual(matchShortcut('> cita'), { type: 'quote', text: 'cita' });
+  assert.deepEqual(matchShortcut('---'), { type: 'divider', text: '' });
+  for (const value of ['#Hola', '-uno', 'a # b', '--', '### x', '']) assert.equal(matchShortcut(value), null, value);
+});
+
+test('typing a shortcut converts only plain lines', () => {
+  const plainLine = changeText([block(1, 'paragraph')], id(1), '# Hola');
+  assert.deepEqual(texts(plainLine.blocks), ['heading1:Hola']);
+  assert.deepEqual(plainLine.focus, { id: id(1), at: 0 });
+  assert.deepEqual(texts(changeText([block(1, 'heading1', 'x')], id(1), '- x').blocks), ['heading1:- x']);
+  const checked = changeText([block(1, 'paragraph')], id(1), '[x] listo');
+  assert.equal(checked.blocks[0].checked, true);
+  const divider = changeText([block(1, 'paragraph')], id(1), '---');
+  assert.deepEqual(divider.blocks.map(item => item.type), ['divider', 'paragraph']);
+  assert.equal(divider.focus?.id, divider.blocks[1].id);
+  assert.equal(changeText([block(1, 'paragraph')], id(2), 'x').blocks.length, 1);
+});
+
+test('slash lists block types and filters without accents', () => {
+  assert.equal(slashQuery('/'), '');
+  assert.equal(slashQuery('/sub'), 'sub');
+  for (const value of ['', 'a/', '/a b', '//', ' /']) assert.equal(slashQuery(value), null, value);
+  assert.equal(slashOptions('').length, 7);
+  assert.deepEqual(slashOptions('titu').map(option => option.type), ['heading1', 'heading2']);
+  assert.deepEqual(slashOptions('VIÑ').map(option => option.type), ['bullet']);
+  assert.deepEqual(slashOptions('quote').map(option => option.type), ['quote']);
+  assert.deepEqual(slashOptions('zzz'), []);
+});
+
+test('Enter splits at the caret, continues lists and leaves an empty list item', () => {
+  const split = splitBlock([block(1, 'paragraph', 'holamundo')], id(1), 4);
+  assert.deepEqual(texts(split.blocks), ['paragraph:hola', 'paragraph:mundo']);
+  assert.deepEqual(split.focus, { id: split.blocks[1].id, at: 0 });
+  assert.deepEqual(texts(splitBlock([block(1, 'heading1', 'Título')], id(1), 6).blocks), ['heading1:Título', 'paragraph:']);
+  const list = splitBlock([block(1, 'checklist', 'uno', { checked: true })], id(1), 3);
+  assert.deepEqual(texts(list.blocks), ['checklist:uno', 'checklist:']);
+  assert.equal(list.blocks[1].checked, false);
+  assert.deepEqual(texts(splitBlock([block(1, 'bullet', '')], id(1), 0).blocks), ['paragraph:']);
+  assert.deepEqual(texts(splitBlock([block(1, 'divider')], id(1), 0).blocks), ['divider:', 'paragraph:']);
+  const full = Array.from({ length: 200 }, (_, n) => block(n, 'paragraph', 'x'));
+  assert.equal(splitBlock(full, id(5), 1).blocks, full);
+});
+
+test('Backspace at the start drops the format, then joins with the block above', () => {
+  assert.deepEqual(texts(joinWithPrevious([block(1, 'paragraph', 'a'), block(2, 'heading1', 'b')], id(2))!.blocks), ['paragraph:a', 'paragraph:b']);
+  const joined = joinWithPrevious([block(1, 'quote', 'hola'), block(2, 'paragraph', 'mundo')], id(2))!;
+  assert.deepEqual(texts(joined.blocks), ['quote:holamundo']);
+  assert.deepEqual(joined.focus, { id: id(1), at: 4 });
+  assert.deepEqual(texts(joinWithPrevious([block(1, 'divider'), block(2, 'paragraph', 'x')], id(2))!.blocks), ['paragraph:x']);
+  assert.deepEqual(texts(joinWithPrevious([block(1, 'paragraph', 'x'), block(2, 'divider')], id(2))!.blocks), ['paragraph:x']);
+  assert.equal(joinWithPrevious([block(1, 'paragraph', 'x')], id(1)), null);
+  assert.equal(joinWithPrevious([block(1, 'paragraph', 'x'.repeat(6000)), block(2, 'paragraph', 'y'.repeat(6000))], id(2)), null);
+});
+
+test('blocks can be converted, moved and removed, and a page never ends up empty', () => {
+  const converted = setBlockType([block(1, 'checklist', 'x', { checked: true })], id(1), 'paragraph').blocks[0];
+  assert.deepEqual(converted, { id: id(1), type: 'paragraph', text: 'x' });
+  assert.equal(setBlockType([block(1, 'paragraph', 'x')], id(1), 'checklist').blocks[0].checked, false);
+  const list = [block(1, 'paragraph', 'a'), block(2, 'paragraph', 'b'), block(3, 'paragraph', 'c')];
+  assert.deepEqual(texts(moveBlock(list, id(3), -1).blocks), ['paragraph:a', 'paragraph:c', 'paragraph:b']);
+  assert.equal(moveBlock(list, id(1), -1).blocks, list);
+  assert.equal(moveBlock(list, id(3), 1).blocks, list);
+  const removed = removeBlock(list, id(2));
+  assert.deepEqual(texts(removed.blocks), ['paragraph:a', 'paragraph:c']);
+  assert.deepEqual(removed.focus, { id: id(1), at: -1 });
+  assert.deepEqual(texts(removeBlock([block(1, 'heading1', 'x')], id(1)).blocks), ['paragraph:']);
+  assert.equal(ensureContent([]).length, 1);
+});
+
+test('an untouched empty page stores no blocks', () => {
+  assert.deepEqual(blocksToSave([block(1, 'paragraph', '')]), []);
+  const kept = [block(1, 'paragraph', ''), block(2, 'paragraph', '')];
+  assert.equal(blocksToSave(kept), kept);
+  assert.equal(blocksToSave([block(1, 'divider')]).length, 1);
+});
+
+test('the editor never takes the stored version from refreshed props', () => {
+  const editor = source('../app/admin/(app)/pages/[id]/page-editor.tsx');
+  assert.match(editor, /const version = useRef\(page\.version\)/);
+  assert.match(editor, /version\.current \+= 1/);
+  assert.equal(editor.match(/page\.version/g)?.length, 1);
 });
 
 test('read view renders real structure and escapes content', () => {
