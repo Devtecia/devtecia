@@ -35,8 +35,8 @@ export function NewPageForm({ action, parent, defaultScope = 'shared' }: NewPage
       )}
       {state.message ? <p role="alert" className="form-message form-message--error">{state.message}</p> : null}
       <div className="form-actions">
-        <a className="button" href={parent ? `/admin/pages/${parent.id}` : '/admin/pages'}>Cancelar</a>
-        <button className="button button--primary" type="submit" disabled={pending} aria-busy={pending}>{pending ? 'Creando…' : 'Crear página'}</button>
+        <a className="button" href={parent ? `/admin/notes/${parent.id}` : '/admin/notes'}>Cancelar</a>
+        <button className="button button--primary" type="submit" disabled={pending} aria-busy={pending}>{pending ? 'Creando…' : 'Crear nota'}</button>
       </div>
     </form>
   );

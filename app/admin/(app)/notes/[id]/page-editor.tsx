@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  blocksToSave, changeText, ensureContent, joinWithPrevious, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
-  type Edit, type Focus,
+  blocksToSave, changeText, ensureContent, formatSelection, joinWithPrevious, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
+  type Edit, type Focus, type InlineFormat,
 } from '../../../../../lib/admin/page-editing';
 import { BLOCK_TYPES, MAX_BLOCK_TEXT, MAX_TITLE, type BlockType, type PageBlock } from '../../../../../lib/admin/pages-input';
 import type { SavePageResult } from '../actions';
+import { InlineText } from '../inline-text';
 
 type Props = {
   page: { id: string; version: number; parent_id: string | null; title: string; blocks: PageBlock[] };
@@ -20,6 +21,8 @@ const PLACEHOLDERS: Record<BlockType, string> = {
   paragraph: 'Escribe, o pulsa / para elegir un bloque', heading1: 'Título', heading2: 'Subtítulo', bullet: 'Lista',
   checklist: 'Por hacer', quote: 'Cita', divider: '',
 };
+const FORMAT_KEYS: Record<string, InlineFormat> = { b: 'bold', i: 'italic', e: 'code', k: 'link' };
+const fit = (area: HTMLTextAreaElement) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
 const STATUS_TEXT: Record<Status, string> = { saved: 'Guardado', dirty: 'Sin guardar', saving: 'Guardando…', error: 'No se guardó', conflict: 'No se guardó' };
 
 export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) {
@@ -43,7 +46,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) 
   const persist = useCallback(async () => {
     if (saving.current) { again.current = true; return; }
     const snapshot = latest.current;
-    if (!snapshot.title.trim()) { setStatus('error'); setError('Escribe un título para guardar la página.'); return; }
+    if (!snapshot.title.trim()) { setStatus('error'); setError('Escribe un título para guardar la nota.'); return; }
     saving.current = true;
     setStatus('saving');
     let outcome: SavePageResult;
@@ -83,10 +86,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) 
 
   // Grow each text area to fit its content, then place the caret where the last edit asked.
   useEffect(() => {
-    for (const area of listRef.current?.querySelectorAll('textarea') ?? []) {
-      area.style.height = 'auto';
-      area.style.height = `${area.scrollHeight}px`;
-    }
+    for (const area of listRef.current?.querySelectorAll('textarea') ?? []) fit(area);
     const target = focusRef.current;
     if (!target) return;
     focusRef.current = null;
@@ -94,7 +94,8 @@ export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) 
     element?.focus();
     if (element instanceof HTMLTextAreaElement) {
       const at = target.at < 0 ? element.value.length : Math.min(target.at, element.value.length);
-      element.setSelectionRange(at, at);
+      element.setSelectionRange(at, Math.min(target.end ?? at, element.value.length));
+      fit(element);
     }
   }, [blocks]);
 
@@ -122,6 +123,8 @@ export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) 
     const end = area?.selectionEnd ?? 0;
 
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void persist(); return; }
+    const format = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey ? FORMAT_KEYS[event.key.toLowerCase()] : undefined;
+    if (format && area) { event.preventDefault(); apply(formatSelection(blocks, block.id, start, end, format)); return; }
     if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
       apply(moveBlock(blocks, block.id, event.key === 'ArrowUp' ? -1 : 1));
@@ -165,7 +168,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) 
   return (
     <div className="panel page-editor">
       <div className="page-editor-head">
-        <label htmlFor="page-editor-title" className="visually-hidden">Título de la página</label>
+        <label htmlFor="page-editor-title" className="visually-hidden">Título de la nota</label>
         <input id="page-editor-title" className="page-editor-title" value={title} maxLength={MAX_TITLE} autoComplete="off" placeholder="Sin título"
           onChange={event => { setTitle(event.target.value); touch(); }}
           onKeyDown={event => {
@@ -204,12 +207,17 @@ export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) 
                   <div id={`block-${block.id}`} className="page-block-divider" role="separator" tabIndex={0} aria-label={`Separador, ${position}. Suprimir para quitarlo.`}
                     onKeyDown={event => onKeyDown(event, block, index)}><hr /></div>
                 ) : (
+                  <div className="page-block-text">
                   <textarea id={`block-${block.id}`} value={block.text} rows={1} maxLength={MAX_BLOCK_TEXT} placeholder={PLACEHOLDERS[block.type]}
                     aria-label={`${BLOCK_TYPES[block.type]}, ${position}`} aria-autocomplete={options.length ? 'list' : undefined}
                     aria-controls={options.length ? `slash-${block.id}` : undefined} aria-activedescendant={options.length ? `slash-${block.id}-${options[active].type}` : undefined}
                     onChange={event => onText(block, event.target.value)}
                     onKeyDown={event => onKeyDown(event, block, index)}
+                    onFocus={event => fit(event.currentTarget)}
                     onBlur={() => { if (slash?.id === block.id) setSlash({ ...slash, closed: true }); }} />
+                    {/* Formatted view shown while the block is not being edited; the text area holds the markdown. */}
+                    <div className="page-block-preview" aria-hidden="true"><InlineText text={block.text} focusable={false} /></div>
+                  </div>
                 )}
               </div>
 
@@ -250,7 +258,7 @@ export default function PageEditor({ page, save, autosaveDelay = 1200 }: Props) 
       }} />
 
       <p className="field-hint page-editor-help">
-        Enter crea una línea nueva y <kbd>/</kbd> abre los tipos de bloque. Atajos al empezar una línea: <kbd>#</kbd> título, <kbd>##</kbd> subtítulo, <kbd>-</kbd> lista, <kbd>[]</kbd> tarea, <kbd>&gt;</kbd> cita, <kbd>---</kbd> separador.
+        Enter crea una línea nueva y <kbd>/</kbd> abre los tipos de bloque. Atajos al empezar una línea: <kbd>#</kbd> título, <kbd>##</kbd> subtítulo, <kbd>-</kbd> lista, <kbd>[]</kbd> tarea, <kbd>&gt;</kbd> cita, <kbd>---</kbd> separador. Dentro del texto: <kbd>**negrita**</kbd>, <kbd>*cursiva*</kbd>, <kbd>`código`</kbd>, <kbd>~~tachado~~</kbd> y <kbd>[texto](enlace)</kbd>, o Ctrl+B, Ctrl+I y Ctrl+K sobre una selección.
       </p>
     </div>
   );

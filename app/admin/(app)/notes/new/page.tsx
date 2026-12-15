@@ -6,7 +6,7 @@ import Topbar from '../../topbar';
 import { createPage } from '../actions';
 import { NewPageForm } from '../page-forms';
 
-export const metadata: Metadata = { title: 'Nueva página' };
+export const metadata: Metadata = { title: 'Nueva nota' };
 
 export default async function NewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
@@ -20,11 +20,11 @@ export default async function NewPage({ searchParams }: { searchParams: Promise<
 
   return (
     <>
-      <Topbar crumbs={[{ label: 'Páginas', href: '/admin/pages' }, ...(parent ? [{ label: parent.title, href: `/admin/pages/${parent.id}` }] : []), { label: parent ? 'Nueva subpágina' : 'Nueva página' }]} />
+      <Topbar crumbs={[{ label: 'Notas', href: '/admin/notes' }, ...(parent ? [{ label: parent.title, href: `/admin/notes/${parent.id}` }] : []), { label: parent ? 'Nueva subnota' : 'Nueva nota' }]} />
       <main className="page page--narrow">
         <header className="page-head">
-          <p className="micro-label">Páginas</p>
-          <h1>{parent ? 'Nueva subpágina' : 'Nueva página'}</h1>
+          <p className="micro-label">Notas</p>
+          <h1>{parent ? 'Nueva subnota' : 'Nueva nota'}</h1>
         </header>
         <NewPageForm action={createPage} parent={parent} defaultScope={params.scope === 'personal' ? 'personal' : 'shared'} />
       </main>

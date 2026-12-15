@@ -560,6 +560,18 @@
 .admin .page-block-body { min-width: 0; display: flex; align-items: flex-start; gap: 8px; }
 .admin .page-editor .page-block-body textarea { width: 100%; min-height: 0; padding: 4px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; resize: none; overflow: hidden; field-sizing: content; font: inherit; line-height: 28px; }
 .admin .page-editor .page-block-body textarea:focus { outline: none; }
+.admin .page-block-text { position: relative; flex: 1; min-width: 0; }
+.admin .page-block-preview { min-height: 36px; padding: 4px 0; line-height: 28px; white-space: pre-wrap; overflow-wrap: break-word; }
+/* Not editing: the formatted view shows and the text area sits invisibly on top to take the click. */
+.admin .page-editor .page-block-text textarea:not(:focus) { position: absolute; inset: 0; z-index: 1; height: 100% !important; opacity: 0; }
+/* Keyed to the text area itself: a click on a link inside the preview must not hide the preview. */
+.admin .page-block-text textarea:focus ~ .page-block-preview { display: none; }
+.admin .page-block-preview a { position: relative; z-index: 2; }
+.admin .page-block-preview a, .admin .page-content a { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.admin .page-block-preview code, .admin .page-content code { padding: 2px 5px; border-radius: 4px; background: var(--paper); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+.admin .page-block--heading1 .page-block-preview { padding-top: 16px; font-size: 26px; line-height: 34px; font-weight: 700; }
+.admin .page-block--heading2 .page-block-preview { padding-top: 12px; font-size: 20px; line-height: 28px; font-weight: 700; }
+.admin .page-block--checklist[data-checked="true"] .page-block-preview { color: var(--muted); text-decoration: line-through; }
 .admin .page-block-body textarea::placeholder { color: transparent; }
 .admin .page-block-body textarea:focus::placeholder { color: var(--muted); opacity: 0.7; }
 .admin .page-block-body input[type="checkbox"] { width: 18px; height: 18px; margin: 9px 0 0; flex: none; accent-color: var(--ink); }

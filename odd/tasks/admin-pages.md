@@ -1,4 +1,4 @@
-# Admin pages (internal notes)
+# Admin notes (internal pages)
 
 ## Objective
 Give the team a Notion-like space inside `/admin`: shared pages everyone edits and personal pages only the owner sees. No AI and no new dependencies.
@@ -9,21 +9,22 @@ Production already had migration `0006 organization_workspace` (table `organizat
 - The interface was rebuilt against that existing database contract. Nothing in the database changed.
 
 ## Decisions
-- Section **Páginas** at `/admin/pages`, visible to every active member.
+- Section **Notas** at `/admin/notes`, visible to every active member. It was first published as "Páginas" at `/admin/pages` and renamed the same day at the user's request; the old path redirects. Code and database keep the name `pages`.
 - Every write calls `mutate_organization_page` with the signed in user's client. The table has no write grants, and row level security hides other people's personal pages, so those routes return not found.
 - Saving sends the stored `version`; a concurrent edit returns `40001` and the editor asks the person to copy their text and reload. Nothing is overwritten silently.
 - The editor works like a document, not a form (changed 2026-12-15 after the first version, with a type selector and buttons on every block, was rejected as unintuitive): type directly, Enter makes the next line, Backspace at the start drops the format and then joins with the line above, `/` opens the block menu, and `# `, `## `, `- `, `[] `, `> `, `---` format the line. A handle beside each block offers convert, move and delete; Alt+Shift+arrows move a block.
 - Changes save automatically after a short pause (Ctrl+S saves now). The editor keeps its own copy of the stored version and only advances it with its own saves, so a refresh of the route can never hide a conflict.
+- Inline formatting is plain markdown stored in the block text (no schema change): `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` and `[label](url)`. A block shows the markdown while it has focus and the formatted text otherwise. Ctrl+B, Ctrl+I, Ctrl+E and Ctrl+K wrap the selection. Only `http`, `https` and `mailto` links become links.
 - Blocks: text, heading, subheading, bullet, checklist, quote, divider. The server action re-validates with the same limits as the database (200 blocks, 10,000 characters each).
 - Archive takes the page and its subpages; restore brings back what was archived together. There is no permanent delete.
 - Moving a page to another parent is not offered yet: saves keep the current parent.
 
 ## Scope
-- `/admin/pages`: shared and personal trees, archived view with restore.
-- `/admin/pages/new`: new page or subpage (a subpage inherits the scope).
-- `/admin/pages/[id]`: block editor, subpages, archive; archived pages are read only.
+- `/admin/notes`: shared and personal trees, archived view with restore.
+- `/admin/notes/new`: new page or subpage (a subpage inherits the scope).
+- `/admin/notes/[id]`: block editor, subpages, archive; archived pages are read only.
 
-Later: move pages, search, links between pages and to tasks, bold and links inside text, drag to reorder.
+Later: move pages, search, links between notes and to tasks, drag to reorder, formatting that stays rendered while typing.
 
 ## Verification
 - `npx tsx --test tests/*.test.ts` all passing (`tests/admin-pages.test.ts` covers this unit); `npx tsc --noEmit` exit 0; `npm run build` ok.
@@ -32,7 +33,7 @@ Later: move pages, search, links between pages and to tasks, bold and links insi
 
 ## Not verified
 - No authenticated browser session exercised the pages against production.
-- The editor was driven with a real keyboard in Chrome (46 checks: shortcuts, slash menu, split, join, move, menus, autosave, failure, conflict), but bundled on its own with a stub save, not inside the deployed app. Firefox and Safari were not tried.
+- The editor was driven with a real keyboard in Chrome (46 checks: shortcuts, slash menu, split, join, move, menus, autosave, failure, conflict; 21 more for inline markdown and its shortcuts), but bundled on its own with a stub save, not inside the deployed app. Firefox and Safari were not tried.
 
 ## Rollback
 Revert the commit. The database is untouched by this unit.

@@ -15,7 +15,7 @@ type Params = Promise<{ id: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { id } = await params;
   const page = isUuid(id) ? await getPage(id).catch(() => null) : null;
-  return { title: page?.title ?? 'Páginas' };
+  return { title: page?.title ?? 'Notas' };
 }
 
 export default async function PageDetail({ params }: { params: Params }) {
@@ -29,8 +29,8 @@ export default async function PageDetail({ params }: { params: Params }) {
   const children = pages.filter(item => item.parent_id === page.id && Boolean(item.archived_at) === archived)
     .sort((a, b) => a.title.localeCompare(b.title, 'es'));
   const crumbs = [
-    { label: 'Páginas', href: '/admin/pages' },
-    ...pageAncestors(pages, page.id).map(item => ({ label: item.title, href: `/admin/pages/${item.id}` })),
+    { label: 'Notas', href: '/admin/notes' },
+    ...pageAncestors(pages, page.id).map(item => ({ label: item.title, href: `/admin/notes/${item.id}` })),
     { label: page.title },
   ];
 
@@ -48,7 +48,7 @@ export default async function PageDetail({ params }: { params: Params }) {
 
         {archived ? (
           <>
-            <p className="form-message" role="status">Esta página está archivada. Restáurala para editarla.</p>
+            <p className="form-message" role="status">Esta nota está archivada. Restáurala para editarla.</p>
             <article className="panel">
               <h1 className="page-read-title">{page.title}</h1>
               <PageContent blocks={page.blocks} />

@@ -4,12 +4,14 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AdminSidebar from '../app/admin/(app)/admin-sidebar';
-import { PageContent, Subpages } from '../app/admin/(app)/pages/[id]/page-content';
-import PageEditor from '../app/admin/(app)/pages/[id]/page-editor';
-import { NewPageForm, PageArchiveButton } from '../app/admin/(app)/pages/page-forms';
-import { ArchivedPages, PageTree } from '../app/admin/(app)/pages/page-tree';
+import { PageContent, Subpages } from '../app/admin/(app)/notes/[id]/page-content';
+import PageEditor from '../app/admin/(app)/notes/[id]/page-editor';
+import { NewPageForm, PageArchiveButton } from '../app/admin/(app)/notes/page-forms';
+import { ArchivedPages, PageTree } from '../app/admin/(app)/notes/page-tree';
+import { InlineText } from '../app/admin/(app)/notes/inline-text';
+import { hasInlineFormat, parseInline, safeHref } from '../lib/admin/inline-markdown';
 import {
-  blocksToSave, changeText, ensureContent, joinWithPrevious, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
+  blocksToSave, changeText, ensureContent, formatSelection, joinWithPrevious, matchShortcut, moveBlock, removeBlock, setBlockType, slashOptions, slashQuery, splitBlock,
 } from '../lib/admin/page-editing';
 import {
   buildPageTree, groupBlocks, isPageScope, pageAncestors, pageErrorMessage, parseBlocks, parseTitle,
@@ -20,7 +22,7 @@ const sql = readFileSync(new URL('../supabase/migrations/0006_organization_works
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const page = (n: number, overrides: Partial<PageSummary> = {}): PageSummary => ({
-  id: id(n), scope: 'shared', owner_id: null, parent_id: null, title: `Página ${n}`, version: 1, archived_at: null, updated_at: '2026-12-15T10:00:00Z', ...overrides,
+  id: id(n), scope: 'shared', owner_id: null, parent_id: null, title: `Nota ${n}`, version: 1, archived_at: null, updated_at: '2026-12-15T10:00:00Z', ...overrides,
 });
 const block = (n: number, type: PageBlock['type'], text = '', extra: Partial<PageBlock> = {}): PageBlock => ({ id: id(n), type, text, ...extra });
 const noop = async () => ({});
@@ -78,7 +80,7 @@ test('validates titles and scopes', () => {
 });
 
 test('maps database codes to safe spanish copy', () => {
-  assert.match(pageErrorMessage('40001'), /Alguien más cambió esta página/);
+  assert.match(pageErrorMessage('40001'), /Alguien más cambió esta nota/);
   assert.match(pageErrorMessage('P0002'), /ya no está disponible/);
   assert.match(pageErrorMessage('42501'), /permiso/);
   assert.match(pageErrorMessage('22023'), /revisa el título/);
@@ -112,15 +114,15 @@ test('groups consecutive list items', () => {
 
 // --- Interface ---
 
-test('everyone sees the pages entry in the sidebar', () => {
+test('everyone sees the notes entry in the sidebar', () => {
   const profile = { id: id(1), name: 'Ana', email: 'ana@devtecia.com', initials: 'A', color: '#B8F23D', role: 'member' as const, active: true };
-  const html = renderToStaticMarkup(createElement(AdminSidebar, { profile, pathname: `/admin/pages/${id(3)}`, signOut: async () => {} }));
-  assert.match(html, /href="\/admin\/pages"[^>]*aria-current="page"[\s\S]*Páginas/);
+  const html = renderToStaticMarkup(createElement(AdminSidebar, { profile, pathname: `/admin/notes/${id(3)}`, signOut: async () => {} }));
+  assert.match(html, /href="\/admin\/notes"[^>]*aria-current="page"[\s\S]*Notas/);
 });
 
 test('tree links to each page and explains when it is empty', () => {
   const html = renderToStaticMarkup(createElement(PageTree, { nodes: buildPageTree([page(1, { title: 'Guías' }), page(2, { title: 'Onboarding <b>', parent_id: id(1) })]), empty: 'Nada aún.' }));
-  assert.match(html, new RegExp(`<a href="/admin/pages/${id(1)}">Guías</a><ul class="page-tree"><li><a href="/admin/pages/${id(2)}">Onboarding &lt;b&gt;</a>`));
+  assert.match(html, new RegExp(`<a href="/admin/notes/${id(1)}">Guías</a><ul class="page-tree"><li><a href="/admin/notes/${id(2)}">Onboarding &lt;b&gt;</a>`));
   assert.match(renderToStaticMarkup(createElement(PageTree, { nodes: [], empty: 'Nada aún.' })), /Nada aún\./);
 });
 
@@ -130,7 +132,7 @@ test('archived list offers restore with the stored version', () => {
   assert.match(html, /name="version" value="7"/);
   assert.match(html, /name="kind" value="restore"/);
   assert.match(html, /aria-label="Restaurar Vieja"/);
-  assert.match(renderToStaticMarkup(createElement(ArchivedPages, { pages: [], action: noop })), /No hay páginas archivadas/);
+  assert.match(renderToStaticMarkup(createElement(ArchivedPages, { pages: [], action: noop })), /No hay notas archivadas/);
 });
 
 test('new page form asks who sees it, and subpages inherit the scope', () => {
@@ -154,7 +156,7 @@ test('archive button names the page it acts on', () => {
 test('editor shows the content inline with no type pickers in the way', () => {
   const blocks = [block(1, 'heading1', 'Proceso'), block(2, 'checklist', 'Enviar factura', { checked: true }), block(3, 'divider'), block(4, 'paragraph', 'línea 1\nlínea 2')];
   const html = renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 2, parent_id: null, title: 'Cobros', blocks }, save: async () => ({ ok: true as const }) }));
-  assert.match(html, /<label for="page-editor-title" class="visually-hidden">Título de la página<\/label>/);
+  assert.match(html, /<label for="page-editor-title" class="visually-hidden">Título de la nota<\/label>/);
   assert.match(html, /value="Cobros"/);
   assert.match(html, /aria-label="Título, bloque 1"/);
   assert.match(html, /aria-label="Marcar como hecho, bloque 2"/);
@@ -260,8 +262,73 @@ test('an untouched empty page stores no blocks', () => {
   assert.equal(blocksToSave([block(1, 'divider')]).length, 1);
 });
 
+// --- Inline markdown ---
+
+const inline = (text: string, focusable = true) => renderToStaticMarkup(createElement(InlineText, { text, focusable }));
+
+test('renders bold, italic, strike, code and nesting', () => {
+  assert.equal(inline('Pago en **dos cuotas** y *sin* _interés_ ~~viejo~~ `x*y*`'), 'Pago en <strong>dos cuotas</strong> y <em>sin</em> <em>interés</em> <s>viejo</s> <code>x*y*</code>');
+  assert.equal(inline('**muy *importante***'), '<strong>muy <em>importante</em></strong>');
+  assert.equal(inline('línea 1\n**línea 2**'), 'línea 1\n<strong>línea 2</strong>');
+});
+
+test('leaves ordinary punctuation alone', () => {
+  for (const text of ['2 * 3 * 4', 'archivo_de_prueba_final', 'a ** b', '**', '5 > 3 y 2*', 'precio: $10 * 2', '[sin enlace]', 'snake_case y otra_cosa']) {
+    assert.equal(hasInlineFormat(text), false, text);
+    assert.equal(inline(text), text.replace('>', '&gt;'));
+  }
+});
+
+test('escapes html and never builds unsafe links', () => {
+  assert.equal(inline('<img src=x onerror=alert(1)> **<b>**'), '&lt;img src=x onerror=alert(1)&gt; <strong>&lt;b&gt;</strong>');
+  assert.equal(inline('[x](javascript:alert(1))'), '[x](javascript:alert(1))');
+  assert.equal(inline('[x](data:text/html,hi)'), '[x](data:text/html,hi)');
+  assert.equal(safeHref('JAVASCRIPT:alert(1)'), null);
+  assert.equal(safeHref('/admin/users'), null);
+  assert.equal(safeHref('https://devtecia.com/a?b=1'), 'https://devtecia.com/a?b=1');
+  assert.equal(safeHref('mailto:hola@devtecia.com'), 'mailto:hola@devtecia.com');
+});
+
+test('links open in a new tab, and stay out of the tab order inside the editor', () => {
+  assert.equal(inline('ver [el **contrato**](https://devtecia.com/c)'), 'ver <a href="https://devtecia.com/c" target="_blank" rel="noopener noreferrer">el <strong>contrato</strong></a>');
+  assert.match(inline('[m](mailto:a@b.co)', false), /<a href="mailto:a@b.co"[^>]*tabindex="-1">m<\/a>/);
+  assert.deepEqual(parseInline('hola'), [{ kind: 'text', text: 'hola' }]);
+});
+
+test('format shortcuts wrap, unwrap and build links', () => {
+  const start = [block(1, 'paragraph', 'hola mundo')];
+  const bold = formatSelection(start, id(1), 5, 10, 'bold');
+  assert.equal(bold.blocks[0].text, 'hola **mundo**');
+  assert.deepEqual(bold.focus, { id: id(1), at: 7, end: 12 });
+  const undone = formatSelection(bold.blocks, id(1), 7, 12, 'bold');
+  assert.equal(undone.blocks[0].text, 'hola mundo');
+  assert.deepEqual(undone.focus, { id: id(1), at: 5, end: 10 });
+  assert.equal(formatSelection(start, id(1), 5, 10, 'italic').blocks[0].text, 'hola *mundo*');
+  assert.equal(formatSelection(bold.blocks, id(1), 7, 12, 'italic').blocks[0].text, 'hola ***mundo***');
+  assert.equal(formatSelection(start, id(1), 0, 4, 'code').blocks[0].text, '`hola` mundo');
+  const empty = formatSelection(start, id(1), 4, 4, 'bold');
+  assert.equal(empty.blocks[0].text, 'hola**** mundo');
+  assert.deepEqual(empty.focus, { id: id(1), at: 6, end: 6 });
+  const link = formatSelection(start, id(1), 5, 10, 'link');
+  assert.equal(link.blocks[0].text, 'hola [mundo](https://)');
+  assert.equal(link.blocks[0].text.slice(link.focus!.at, link.focus!.end), 'https://');
+  assert.equal(formatSelection(start, id(1), 4, 4, 'link').blocks[0].text, 'hola[texto](https://) mundo');
+  const long = [block(1, 'paragraph', 'x'.repeat(9_999))];
+  assert.equal(formatSelection(long, id(1), 0, 5, 'bold').blocks, long);
+  const divider = [block(1, 'divider')];
+  assert.equal(formatSelection(divider, id(1), 0, 0, 'bold').blocks, divider);
+});
+
+test('the editor shows formatted text and the archived view renders it too', () => {
+  const editor = renderToStaticMarkup(createElement(PageEditor, { page: { id: id(9), version: 1, parent_id: null, title: 'N', blocks: [block(1, 'paragraph', 'Pago **doble**')] }, save: async () => ({ ok: true as const }) }));
+  assert.match(editor, /<textarea[^>]*>Pago \*\*doble\*\*<\/textarea>/);
+  assert.match(editor, /<div class="page-block-preview" aria-hidden="true">Pago <strong>doble<\/strong><\/div>/);
+  const read = renderToStaticMarkup(createElement(PageContent, { blocks: [block(1, 'heading1', 'Plan **2027**'), block(2, 'bullet', 'ver [doc](https://x.co)')] }));
+  assert.match(read, /<h2>Plan <strong>2027<\/strong><\/h2><ul><li>ver <a href="https:\/\/x\.co\/"/);
+});
+
 test('the editor never takes the stored version from refreshed props', () => {
-  const editor = source('../app/admin/(app)/pages/[id]/page-editor.tsx');
+  const editor = source('../app/admin/(app)/notes/[id]/page-editor.tsx');
   assert.match(editor, /const version = useRef\(page\.version\)/);
   assert.match(editor, /version\.current \+= 1/);
   assert.equal(editor.match(/page\.version/g)?.length, 1);
@@ -275,21 +342,21 @@ test('read view renders real structure and escapes content', () => {
   assert.match(html, /<h2>Proceso<\/h2><ul><li>uno<\/li><li>dos<\/li><\/ul>/);
   assert.match(html, /data-checked="true"[\s\S]*Hecho:[\s\S]*hecho/);
   assert.match(html, /<blockquote>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/blockquote><hr\/><h3>Detalle<\/h3><p>fin<\/p>/);
-  assert.match(renderToStaticMarkup(createElement(PageContent, { blocks: [] })), /Esta página está vacía/);
+  assert.match(renderToStaticMarkup(createElement(PageContent, { blocks: [] })), /Esta nota está vacía/);
 });
 
 test('subpages can be added only while the page is active', () => {
   const pages = [page(2, { title: 'Hija' })];
-  assert.match(renderToStaticMarkup(createElement(Subpages, { pages, parentId: id(1), canAdd: true })), new RegExp(`href="/admin/pages/new\\?parent=${id(1)}"`));
+  assert.match(renderToStaticMarkup(createElement(Subpages, { pages, parentId: id(1), canAdd: true })), new RegExp(`href="/admin/notes/new\\?parent=${id(1)}"`));
   const archived = renderToStaticMarkup(createElement(Subpages, { pages: [], parentId: id(1), canAdd: false }));
   assert.doesNotMatch(archived, /pages\/new/);
-  assert.match(archived, /Sin subpáginas/);
+  assert.match(archived, /Sin subnotas/);
 });
 
 // --- Server (source assertions: these need a live session to run) ---
 
 test('every write goes through the database function with the user session', () => {
-  const actions = source('../app/admin/(app)/pages/actions.ts');
+  const actions = source('../app/admin/(app)/notes/actions.ts');
   assert.equal(actions.match(/rpc\('mutate_organization_page'/g)?.length, 3);
   assert.doesNotMatch(actions, /from\('organization_pages'\)/);
   assert.doesNotMatch(actions, /createAdminClient|SUPABASE_SERVICE_ROLE_KEY/);
@@ -299,11 +366,11 @@ test('every write goes through the database function with the user session', () 
 });
 
 test('page routes validate ids and rely on row level security for privacy', () => {
-  const detail = source('../app/admin/(app)/pages/[id]/page.tsx');
+  const detail = source('../app/admin/(app)/notes/[id]/page.tsx');
   assert.match(detail, /if \(!isUuid\(id\)\) notFound\(\)/);
   assert.match(detail, /if \(!page\) notFound\(\)/);
   const data = source('../lib/admin/pages.ts');
   assert.match(data, /import 'server-only'/);
   assert.doesNotMatch(data, /createAdminClient/);
-  assert.match(source('../app/admin/(app)/pages/new/page.tsx'), /if \(!page \|\| page\.archived_at\) notFound\(\)/);
+  assert.match(source('../app/admin/(app)/notes/new/page.tsx'), /if \(!page \|\| page\.archived_at\) notFound\(\)/);
 });

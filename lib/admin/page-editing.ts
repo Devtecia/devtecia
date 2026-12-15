@@ -4,7 +4,7 @@ import { BLOCK_TYPES, MAX_BLOCK_TEXT, MAX_BLOCKS, type BlockType, type PageBlock
 // caret should land, so the keyboard behavior can be tested without a browser.
 
 /** `at: -1` means the end of the block. */
-export type Focus = { id: string; at: number };
+export type Focus = { id: string; at: number; end?: number };
 export type Edit = { blocks: PageBlock[]; focus?: Focus };
 
 export function createBlock(type: BlockType = 'paragraph', text = '', id: string = crypto.randomUUID()): PageBlock {
@@ -122,3 +122,30 @@ export function moveBlock(blocks: PageBlock[], id: string, offset: -1 | 1): Edit
 /** A lone empty line is what an untouched new page looks like: it is not worth storing. */
 export const blocksToSave = (blocks: PageBlock[]): PageBlock[] =>
   blocks.length === 1 && blocks[0].type === 'paragraph' && blocks[0].text === '' ? [] : blocks;
+
+const MARKERS = { bold: '**', italic: '*', code: '`' } as const;
+export type InlineFormat = keyof typeof MARKERS | 'link';
+
+/** Ctrl+B, Ctrl+I, Ctrl+E and Ctrl+K: wraps the selection in markdown, or removes the marks if already there. */
+export function formatSelection(blocks: PageBlock[], id: string, start: number, end: number, format: InlineFormat): Edit {
+  const index = indexOf(blocks, id);
+  if (index < 0 || blocks[index].type === 'divider') return { blocks };
+  const block = blocks[index];
+  const { text } = block;
+  const selected = text.slice(start, end);
+  const done = (next: string, at: number, to: number): Edit =>
+    next.length > MAX_BLOCK_TEXT ? { blocks } : { blocks: replaceAt(blocks, index, { ...block, text: next }), focus: { id, at, end: to } };
+
+  if (format === 'link') {
+    const label = selected || 'texto';
+    const at = start + label.length + 3;
+    return done(`${text.slice(0, start)}[${label}](https://)${text.slice(end)}`, at, at + 8);
+  }
+  const mark = MARKERS[format];
+  const size = mark.length;
+  const outside = text.slice(start - size, start) === mark && text.slice(end, end + size) === mark
+    // A single asterisk next to the selection may be half of a bold mark: leave those alone.
+    && (format !== 'italic' || (text[start - 2] !== '*' && text[end + 1] !== '*'));
+  if (outside) return done(text.slice(0, start - size) + selected + text.slice(end + size), start - size, end - size);
+  return done(text.slice(0, start) + mark + selected + mark + text.slice(end), start + size, end + size);
+}

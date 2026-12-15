@@ -28,24 +28,24 @@ const object = (value: unknown): Record<string, unknown> | null =>
 
 /** Returns clean blocks (known keys only) or a message the person can act on. */
 export function parseBlocks(raw: unknown): { ok: true; value: PageBlock[] } | { ok: false; message: string } {
-  if (!Array.isArray(raw)) return { ok: false, message: 'No pudimos leer el contenido de la página.' };
-  if (raw.length > MAX_BLOCKS) return { ok: false, message: `Una página admite hasta ${MAX_BLOCKS} bloques.` };
+  if (!Array.isArray(raw)) return { ok: false, message: 'No pudimos leer el contenido de la nota.' };
+  if (raw.length > MAX_BLOCKS) return { ok: false, message: `Una nota admite hasta ${MAX_BLOCKS} bloques.` };
   const seen = new Set<string>();
   const value: PageBlock[] = [];
   for (const item of raw) {
     const block = object(item);
     if (!block || !isUuid(block.id) || typeof block.type !== 'string' || !Object.hasOwn(BLOCK_TYPES, block.type) || typeof block.text !== 'string') {
-      return { ok: false, message: 'No pudimos leer el contenido de la página.' };
+      return { ok: false, message: 'No pudimos leer el contenido de la nota.' };
     }
     const id = block.id.toLowerCase();
-    if (seen.has(id)) return { ok: false, message: 'No pudimos leer el contenido de la página.' };
+    if (seen.has(id)) return { ok: false, message: 'No pudimos leer el contenido de la nota.' };
     seen.add(id);
     const type = block.type as BlockType;
     if (block.text.length > MAX_BLOCK_TEXT) return { ok: false, message: `Cada bloque admite hasta ${MAX_BLOCK_TEXT} caracteres.` };
     if (type === 'checklist') value.push({ id, type, text: block.text, checked: block.checked === true });
     else value.push({ id, type, text: type === 'divider' ? '' : block.text });
   }
-  if (new TextEncoder().encode(JSON.stringify(value)).length > MAX_INPUT_BYTES) return { ok: false, message: 'La página es demasiado larga. Divídela en subpáginas.' };
+  if (new TextEncoder().encode(JSON.stringify(value)).length > MAX_INPUT_BYTES) return { ok: false, message: 'La nota es demasiado larga. Divídela en subnotas.' };
   return { ok: true, value };
 }
 
@@ -58,11 +58,11 @@ export const isPageScope = (value: unknown): value is PageScope => typeof value 
 
 /** Maps the SQL error codes raised by mutate_organization_page to copy the person can act on. */
 export function pageErrorMessage(code?: string): string {
-  if (code === '40001') return 'Alguien más cambió esta página mientras la editabas. Copia lo que escribiste y recarga para ver la versión actual.';
-  if (code === 'P0002') return 'Esta página ya no está disponible.';
+  if (code === '40001') return 'Alguien más cambió esta nota mientras la editabas. Copia lo que escribiste y recarga para ver la versión actual.';
+  if (code === 'P0002') return 'Esta nota ya no está disponible.';
   if (code === '42501') return 'No tienes permiso para esta acción.';
   if (code === '22023') return 'No pudimos guardar: revisa el título y el contenido.';
-  return 'No pudimos guardar la página. Intenta de nuevo.';
+  return 'No pudimos guardar la nota. Intenta de nuevo.';
 }
 
 /** Nests pages under their parent. A page whose parent is not in the list becomes a root. */

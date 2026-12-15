@@ -21,8 +21,8 @@ export async function createPage(_previous: NewPageState, formData: FormData): P
   const parentId = formData.get('parentId');
   const title = parseTitle(values.title);
   if (!title.ok) return { message: title.message, values };
-  if (!isPageScope(values.scope)) return { message: 'Elige si la página es compartida o personal.', values };
-  if (parentId !== null && parentId !== '' && !isUuid(parentId)) return { message: 'No encontramos la página superior.', values };
+  if (!isPageScope(values.scope)) return { message: 'Elige si la nota es compartida o personal.', values };
+  if (parentId !== null && parentId !== '' && !isUuid(parentId)) return { message: 'No encontramos la nota superior.', values };
 
   const session = await getAdminSession();
   if (session.status !== 'active') redirect('/admin/login');
@@ -34,13 +34,13 @@ export async function createPage(_previous: NewPageState, formData: FormData): P
   const id = (data as { id?: unknown } | null)?.id;
   if (error || !isUuid(id)) return { message: pageErrorMessage(error?.code), values };
 
-  revalidatePath('/admin/pages', 'layout');
-  redirect(`/admin/pages/${id}`);
+  revalidatePath('/admin/notes', 'layout');
+  redirect(`/admin/notes/${id}`);
 }
 
 export async function savePage(input: { pageId: string; version: number; parentId: string | null; title: string; blocks: unknown }): Promise<SavePageResult> {
   if (!input || !isUuid(input.pageId) || !isVersion(input.version) || (input.parentId !== null && !isUuid(input.parentId))) {
-    return { ok: false, message: 'No pudimos identificar la página. Recarga e intenta de nuevo.' };
+    return { ok: false, message: 'No pudimos identificar la nota. Recarga e intenta de nuevo.' };
   }
   const title = parseTitle(input.title);
   if (!title.ok) return { ok: false, message: title.message };
@@ -56,7 +56,7 @@ export async function savePage(input: { pageId: string; version: number; parentI
   });
   if (error) return { ok: false, message: pageErrorMessage(error.code), conflict: error.code === '40001' };
 
-  revalidatePath('/admin/pages', 'layout');
+  revalidatePath('/admin/notes', 'layout');
   return { ok: true };
 }
 
@@ -65,7 +65,7 @@ export async function changePageArchive(_previous: PageActionState, formData: Fo
   const id = formData.get('id');
   const version = Number(formData.get('version'));
   const kind = formData.get('kind');
-  if (!isUuid(id) || !isVersion(version) || (kind !== 'archive' && kind !== 'restore')) return { message: 'No pudimos identificar la página. Recarga e intenta de nuevo.' };
+  if (!isUuid(id) || !isVersion(version) || (kind !== 'archive' && kind !== 'restore')) return { message: 'No pudimos identificar la nota. Recarga e intenta de nuevo.' };
 
   const session = await getAdminSession();
   if (session.status !== 'active') redirect('/admin/login');
@@ -74,11 +74,11 @@ export async function changePageArchive(_previous: PageActionState, formData: Fo
   const { error } = await supabase.rpc('mutate_organization_page', { p_input: { kind, pageId: id, version } });
   if (error) {
     // 22023 here means the state changed underneath: restoring under an archived parent, or a repeated click.
-    if (error.code === '22023') return { message: kind === 'restore' ? 'Restaura primero la página superior.' : 'Esta página ya estaba archivada. Recarga para verla.' };
+    if (error.code === '22023') return { message: kind === 'restore' ? 'Restaura primero la nota superior.' : 'Esta nota ya estaba archivada. Recarga para verla.' };
     return { message: pageErrorMessage(error.code) };
   }
 
-  revalidatePath('/admin/pages', 'layout');
-  if (kind === 'archive') redirect('/admin/pages');
+  revalidatePath('/admin/notes', 'layout');
+  if (kind === 'archive') redirect('/admin/notes');
   return {};
 }

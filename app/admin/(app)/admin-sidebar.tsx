@@ -19,7 +19,7 @@ export default function AdminSidebar({ profile, pathname, signOut }: AdminSideba
         <span className="sidebar-mark" aria-hidden="true">D</span>
         <span>
           <strong>Devtecia Admin</strong>
-          <small>Proyectos, páginas y equipo</small>
+          <small>Proyectos, notas y equipo</small>
         </span>
       </a>
 
@@ -33,9 +33,9 @@ export default function AdminSidebar({ profile, pathname, signOut }: AdminSideba
             </a>
           </li>
           <li>
-            <a className="nav-item" href="/admin/pages" {...currentProps(isCurrent(pathname, '/admin/pages'))}>
+            <a className="nav-item" href="/admin/notes" {...currentProps(isCurrent(pathname, '/admin/notes'))}>
               <NotebookIcon aria-hidden="true" />
-              <span>Páginas</span>
+              <span>Notas</span>
             </a>
           </li>
           <li>
