@@ -464,3 +464,59 @@
 .admin .task-image-gallery img { display: block; width: 100%; height: 120px; object-fit: contain; border-radius: 4px; background: var(--paper-sunk); }
 .admin .task-image-gallery span { font-size: 12px; line-height: 16px; }
 .admin .task-image-skeleton { min-height: 120px; padding: 16px; border-radius: 8px; background: var(--paper-sunk); }
+
+/* Staff directory and time off */
+.admin .staff-page { width: 100%; max-width: 1240px; margin: 0 auto; }
+.admin .staff-page > *, .admin .staff-page .users-layout > *, .admin .staff-page .panel > * { min-width: 0; }
+/* Link buttons keep the ink color instead of the browser's link blue. */
+.admin a.button:not(.button--primary) { color: var(--ink); }
+.admin .staff-table-panel .staff-table { min-width: 560px; }
+.admin .staff-page .users-layout { grid-template-columns: minmax(320px, 0.85fr) minmax(0, 1.15fr); }
+.admin .staff-page .field { grid-template-columns: minmax(0, 1fr); }
+/* The visually hidden header is absolutely positioned: anchor it so it cannot widen the page. */
+.admin .staff-page .users-table-wrap { position: relative; }
+.admin .time-off-dates { white-space: nowrap; }
+.admin .staff-head-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.admin .staff-head-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.admin .staff-table-panel { padding: 8px 12px; }
+.admin .staff-table td:first-child a { color: inherit; text-decoration: none; }
+.admin .staff-table td:first-child a:hover { text-decoration: underline; }
+.admin .staff-table .staff-number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.admin .staff-muted { color: var(--muted); }
+.admin .staff-overdue { color: var(--danger); font-weight: 700; }
+.admin .member-status--away, .admin .time-off-status--pending { background: #fff0bd; color: #5c4400; }
+.admin .time-off-status--approved { background: #dff3ab; color: #344712; }
+.admin .time-off-status--rejected { background: var(--danger-bg); color: var(--danger); }
+.admin .staff-column { min-width: 0; display: grid; align-content: start; gap: 24px; }
+.admin .staff-page .panel h2 { font-size: 20px; line-height: 28px; font-weight: 700; }
+.admin .staff-page .users-team .page-head a { color: inherit; font-weight: 600; }
+.admin .staff-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 16px; }
+.admin .staff-fieldset + .staff-fieldset { padding-top: 24px; border-top: 1px solid var(--line); }
+/* Floated so the legend lays out as a normal block instead of interrupting the fieldset border. */
+.admin .staff-fieldset legend { float: left; width: 100%; padding: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
+.admin .staff-fieldset legend small { display: block; color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 600; }
+.admin .staff-check { min-height: 44px; display: flex; align-items: center; gap: 12px; font-weight: 600; cursor: pointer; }
+.admin .staff-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+.admin .staff-facts { margin: 0; display: grid; }
+.admin .staff-facts > div { padding: 12px 0; display: grid; grid-template-columns: minmax(96px, 0.4fr) minmax(0, 1fr); gap: 16px; border-bottom: 1px solid var(--line); }
+.admin .staff-facts > div:last-child { border-bottom: 0; }
+.admin .staff-facts dt { color: var(--muted); }
+.admin .staff-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.admin .staff-tasks, .admin .absence-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.admin .staff-tasks li, .admin .absence-list li { padding: 12px 0; display: grid; gap: 4px; border-bottom: 1px solid var(--line); }
+.admin .staff-tasks li:last-child, .admin .absence-list li:last-child { border-bottom: 0; }
+.admin .staff-tasks a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 8px; color: inherit; text-decoration: none; }
+.admin .staff-tasks a:hover strong { text-decoration: underline; }
+.admin .staff-tasks strong { font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.admin .staff-task-code { color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 700; white-space: nowrap; }
+.admin .absence-list span, .admin .time-off-note { color: var(--muted); font-size: 12px; line-height: 16px; }
+.admin .time-off-note { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.admin .time-off-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.admin .time-off-actions .field-error { flex-basis: 100%; text-align: right; }
+@media (max-width: 859px) {
+  .admin .staff-page .users-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .admin .staff-table .staff-number { text-align: left; }
+  .admin .time-off-actions { justify-content: flex-start; }
+}

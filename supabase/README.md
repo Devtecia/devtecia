@@ -6,6 +6,8 @@ Database schema for the internal admin at `/admin`.
 
 Devtecia production (`izquyzflamarupavwrds`) has migrations `0001`–`0004` applied. Their CLI history was reconciled on 2026-10-12 after verifying the existing baseline and Marketing schema. Do not replay these files or reset production.
 
+`0007_staff.sql` (staff directory and time off, `/admin/staff`) was applied on 2026-12-15 and recorded as version `0007`. Production also records `0006 organization_workspace`, whose file is not in this repository's `main` yet: commit it before running `supabase db push`.
+
 ## CLI quick path
 
 The installed CLI is `2.119.0`. Authentication is local to your machine; never commit tokens, database passwords, or `.temp/` files.
@@ -47,3 +49,5 @@ The script asks for the password without echoing it. Set `ADMIN_PASSWORD` to ski
 | `40001` | Stale `version`: someone changed the task first. Reload and retry. |
 | `P0002` | Project, task or status not found. |
 | `22023` | Invalid input, such as an unknown status or removing the last column. |
+
+The time off functions also raise `42501` (not allowed) and `23P01` (the person already has pending or approved time off in those dates).

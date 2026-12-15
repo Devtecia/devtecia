@@ -4,7 +4,7 @@ import type { Metadata, Viewport } from 'next';
 
 export const metadata: Metadata = {
   title: { default: 'Devtecia Admin', template: '%s | Devtecia Admin' },
-  description: 'Panel interno de proyectos y tareas de Devtecia.',
+  description: 'Panel interno de proyectos, tareas y equipo de Devtecia.',
   robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
 };
 
