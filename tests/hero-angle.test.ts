@@ -11,10 +11,9 @@ import { metadata as englishHome } from '../app/en/page';
 import { getDictionary } from '../app/i18n';
 import sitemap from '../app/sitemap';
 import { ANGLES, type Angle } from '../lib/campaign';
+import { responseTime, text } from './response-time';
 
 const hero = (locale: 'es' | 'en', angle?: Angle) => renderToStaticMarkup(createElement(Hero, { locale, angle }));
-const responseTime = /\b\d+\s*(h|horas|hours|día|días|day|days)\b/i;
-const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const withNumber = (value: string | undefined, run: () => void) => {
   const previous = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER;
   try {

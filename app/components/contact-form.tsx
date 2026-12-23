@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { angleInterest, metaBrowserIds, readAttribution, privacyUrl } from '../../lib/campaign';
+import { angleInterest, metaBrowserIds, readAttribution, privacyUrl, whatsappUrl } from '../../lib/campaign';
 import { readConsent, trackingIds } from '../../lib/consent';
 import { hashContact, markLead, newEventId, thanksUrl } from '../../lib/lead';
 import { getDictionary, localePath, type Locale } from '../i18n';
+import WhatsAppLink from './whatsapp-link';
 
 type State = 'idle' | 'pending' | 'error';
 type Field = 'name' | 'email' | 'message' | 'phone';
 type Errors = Partial<Record<Field, string>>;
 
-const fields: Field[] = ['name', 'email', 'phone', 'message'];
+// In the order they are on screen, so the first invalid one gets the focus.
+const fields: Field[] = ['name', 'phone', 'email', 'message'];
 // Mirrors the server pattern in lib/contact.mjs so the client never accepts what the API rejects.
 const emailPattern = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
 // Same rule as lib/contact.mjs: optional, 7 to 15 digits, usual separators only.
@@ -18,13 +20,15 @@ const phonePattern = /^\+?[\d\s().-]{6,30}$/;
 const digits = (value: string) => (value.match(/\d/g) ?? []).length;
 
 export default function ContactForm({ locale = 'es' }: { locale?: Locale }) {
-  const t = getDictionary(locale).form;
+  const { form: t, lead, newTab } = getDictionary(locale);
   const [state, setState] = useState<State>('idle');
   const [notice, setNotice] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const dirty = useRef<Set<Field>>(new Set());
   const form = useRef<HTMLFormElement>(null);
   const privacy = privacyUrl(process.env.NEXT_PUBLIC_PRIVACY_URL);
+  // If sending fails, email is not the only way out when a WhatsApp number is configured.
+  const whatsapp = whatsappUrl(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER, lead.whatsappMessage);
 
   // An ad that points at ?a=excel|tareas|medida lands with the matching interest already chosen,
   // and the home highlights the matching starting point. The visitor can still change it.
@@ -162,13 +166,6 @@ export default function ContactForm({ locale = 'es' }: { locale?: Locale }) {
         {fieldError('name')}
       </div>
       <div className="contact-field">
-        <label htmlFor="email">{t.email}</label>
-        <input id="email" name="email" type="email" autoComplete="email" required maxLength={254}
-          aria-invalid={Boolean(errors.email)} aria-describedby={describedBy('email')}
-          onBlur={event => blur('email', event.currentTarget.value)} onInput={event => input('email', event.currentTarget.value)} />
-        {fieldError('email')}
-      </div>
-      <div className="contact-field">
         <label htmlFor="phone">{t.phone} <span>{t.optional}</span></label>
         <input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={30}
           aria-invalid={Boolean(errors.phone)} aria-describedby={describedBy('phone')}
@@ -176,12 +173,15 @@ export default function ContactForm({ locale = 'es' }: { locale?: Locale }) {
         {fieldError('phone')}
       </div>
       <div className="contact-field">
-        <label htmlFor="company">{t.company} <span>{t.optional}</span></label>
-        <input id="company" name="company" autoComplete="organization" maxLength={150} />
+        <label htmlFor="email">{t.email}</label>
+        <input id="email" name="email" type="email" autoComplete="email" required maxLength={254}
+          aria-invalid={Boolean(errors.email)} aria-describedby={describedBy('email')}
+          onBlur={event => blur('email', event.currentTarget.value)} onInput={event => input('email', event.currentTarget.value)} />
+        {fieldError('email')}
       </div>
       <div className="contact-field">
         <label htmlFor="message">{t.message} <span>{t.optional}</span></label>
-        <textarea id="message" name="message" maxLength={4000} rows={5} placeholder={t.placeholder}
+        <textarea id="message" name="message" maxLength={4000} rows={3} placeholder={t.placeholder}
           aria-invalid={Boolean(errors.message)} aria-describedby={describedBy('message')}
           onBlur={event => blur('message', event.currentTarget.value)} onInput={event => input('message', event.currentTarget.value)} />
         {fieldError('message')}
@@ -195,6 +195,7 @@ export default function ContactForm({ locale = 'es' }: { locale?: Locale }) {
         {state === 'pending' ? t.pendingButton : t.submit}
       </button>
       <p className={state === 'error' ? 'contact-notice contact-notice-error' : 'contact-notice'} role={state === 'error' ? 'alert' : 'status'} aria-live="polite">{notice}</p>
+      {state === 'error' && whatsapp && <p className="contact-notice-alt"><WhatsAppLink href={whatsapp} label={t.errorWhatsapp} newTab={newTab} /></p>}
       <noscript>{t.noscript}</noscript>
     </form>
   );

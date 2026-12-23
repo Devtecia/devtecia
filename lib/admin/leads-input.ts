@@ -9,7 +9,7 @@ export type LeadEmailStatus = keyof typeof LEAD_EMAIL_STATUSES;
 
 // Same keys and Spanish labels as the contact form email (lib/contact.mjs).
 export const LEAD_INTERESTS: Record<string, string> = {
-  operations: 'Ordenar mi operación', automation: 'Automatizar tareas repetitivas', integrations: 'Integrar mis herramientas o IA', other: 'Otra necesidad',
+  operations: 'Salir de Excel', automation: 'Automatizar tareas repetidas', integrations: 'Conectar mis herramientas', other: 'Un software a mi medida u otra cosa',
 };
 
 export type Lead = {

@@ -4,9 +4,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ContactPage from '../app/components/contact-page';
 import { Closing } from '../app/components/home-sections';
+import { metadata as spanishContact } from '../app/(es)/hablemos/page';
+import { metadata as englishContact } from '../app/en/hablemos/page';
+import { responseTime, text } from './response-time';
 
-const responseTime = /\b\d+\s*(h|horas|hours|día|días|day|days)\b/i;
-const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const render = (locale: 'es' | 'en') => renderToStaticMarkup(createElement(ContactPage, { locale }));
 
 test('contact page header only offers the way back and the language', () => {
@@ -28,9 +29,29 @@ test('left column explains what happens next without a response time', () => {
   const html = render('es');
   assert.match(html, /Qué pasa después/);
   assert.equal((html.match(/data-contact-step=/g) || []).length, 3);
-  for (const step of ['Nos cuentas qué necesitas', 'Te contactamos muy pronto', 'Recibes una propuesta clara']) assert.match(html, new RegExp(step));
+  for (const step of ['Nos cuentas qué necesitas', 'Te contactamos para conversar', 'Recibes una propuesta clara']) assert.match(html, new RegExp(step));
   assert.match(html, /href="mailto:info@devtecia\.com"/);
   for (const locale of ['es', 'en'] as const) assert.doesNotMatch(text(render(locale)), responseTime);
+  assert.match(render('en'), /We get in touch to talk/);
+});
+
+test('the page leads with the free assessment, and the form comes before the animation and the steps', () => {
+  for (const [locale, title, intro, metadata] of [
+    ['es', 'Cuéntanos tu proceso.', 'Te decimos qué se puede mejorar y por dónde empezar. Sin costo y sin compromiso.', spanishContact],
+    ['en', 'Tell us about your process.', 'We will tell you what can be improved and where to start. Free and with no commitment.', englishContact],
+  ] as const) {
+    const html = render(locale);
+    assert.ok(html.includes(`<h1 id="contact-title">${title}</h1>`), locale);
+    assert.ok(html.includes(`<p class="contact-lead">${intro}</p>`), locale);
+    assert.match(String(metadata.description), locale === 'es' ? /Sin costo y sin compromiso\.$/ : /Free and with no commitment\.$/);
+    assert.doesNotMatch(String(metadata.description), /propuesta clara|clear proposal/);
+    // Source order is the phone order: heading, form, then everything else.
+    const at = (needle: string) => html.indexOf(needle);
+    assert.ok(at('id="contact-title"') > -1 && at('<form') > -1 && at('class="platform-build"') > -1);
+    assert.ok(at('id="contact-title"') < at('<form'), `${locale}: heading before the form`);
+    assert.ok(at('<form') < at('class="platform-build"'), `${locale}: form before the animation`);
+    assert.ok(at('<form') < at('data-contact-step="1"'), `${locale}: form before the steps`);
+  }
 });
 
 test('interest is an accessible radio group with four options', () => {
@@ -40,14 +61,14 @@ test('interest is an accessible radio group with four options', () => {
   assert.equal(radios.length, 4);
   for (const radio of radios) assert.match(radio, /name="interest"/);
   for (const value of ['operations', 'automation', 'integrations', 'other']) assert.match(html, new RegExp(`value="${value}"`));
-  for (const label of ['Ordenar mi operación', 'Automatizar tareas repetitivas', 'Integrar mis herramientas o IA', 'Otra necesidad']) assert.match(html, new RegExp(`>${label}<`));
+  for (const label of ['Salir de Excel', 'Automatizar tareas repetidas', 'Conectar mis herramientas', 'Un software a mi medida u otra cosa']) assert.match(html, new RegExp(`>${label}<`));
 });
 
 test('english contact page is fully in english and links to english routes', () => {
   const html = render('en');
   assert.match(html, /What happens next/);
   assert.match(html, /What do you need help with\?/);
-  for (const label of ['Organize my operation', 'Automate repetitive tasks', 'Connect my tools or AI', 'Something else']) assert.match(html, new RegExp(`>${label}<`));
+  for (const label of ['Get out of Excel', 'Automate repeated tasks', 'Connect my tools', 'Custom software or something else']) assert.match(html, new RegExp(`>${label}<`));
   assert.match(html, /<a class="contact-back" href="\/en">/);
   assert.match(html, /<a[^>]*href="\/hablemos"[^>]*hrefLang="es"[^>]*>ES<\/a>/);
   assert.match(html, /<footer class="site-footer site-footer-compact container"/);

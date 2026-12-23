@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -141,4 +142,27 @@ test('the consent text names only the platforms that are configured', () => {
 
 test('consent copy keeps identical keys in both languages', () => {
   assert.deepEqual(Object.keys(getDictionary('es').consent).sort(), Object.keys(getDictionary('en').consent).sort());
+});
+
+test('the banner folds its text on phones without touching the choice: same two buttons, full text still in the page', () => {
+  const source = readFileSync(new URL('../app/components/tracking.tsx', import.meta.url), 'utf8');
+  // Both choices keep one class, in the same row: neither is nudged, folded or not.
+  const buttons = [...source.matchAll(/className="consent-button" onClick=\{\(\) => choose\('(\w+)'\)\}>\{t\.(\w+)\}<\/button>/g)].map(match => `${match[2]}:${match[1]}`);
+  assert.deepEqual(buttons, ['reject:denied', 'accept:granted']);
+  // The whole legal text is always rendered and described; the toggle only says whether it is unfolded.
+  assert.match(source, /<p id="consent-text" className="consent-text">\{consentText\(t\.text, ids, t\.and\)\}/);
+  assert.match(source, /aria-describedby="consent-text"/);
+  assert.match(source, /className="consent-more" aria-expanded=\{expanded\} aria-controls="consent-text"/);
+  // Folding is presentation: it never writes a choice nor loads a script.
+  const toggle = source.match(/className="consent-more"[^>]*>/)?.[0] ?? '';
+  assert.doesNotMatch(toggle, /choose|writeConsent|injectTracking/);
+  for (const locale of ['es', 'en'] as const) {
+    const copy = getDictionary(locale).consent;
+    assert.ok(copy.more.length > 0 && copy.less.length > 0);
+  }
+  const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  assert.match(css, /\.consent-button \{ min-height: 44px;/);
+  assert.match(css, /\.consent-actions \{ display: grid; grid-template-columns: 1fr 1fr;/);
+  // Wider screens show the whole text and no toggle.
+  assert.match(css, /\n\.consent-more \{ display: none; \}/);
 });

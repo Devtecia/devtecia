@@ -30,7 +30,7 @@ export default function NotFoundPage() {
             <p className="not-found-copy">La página que buscas no existe o cambió de lugar. Volvamos a un punto conocido.</p>
             <div className="not-found-actions">
               <a className="button" href="/">Volver al inicio <span aria-hidden="true">↗</span></a>
-              <a className="text-link" href="/hablemos">Hablemos de tu proyecto <span aria-hidden="true">↗</span></a>
+              <a className="text-link" href="/hablemos">Pide tu diagnóstico sin costo <span aria-hidden="true">↗</span></a>
             </div>
             <p className="not-found-en" lang="en">Page not found. <a href="/en" hrefLang="en">Go to the English site <span aria-hidden="true">↗</span></a></p>
           </div>

@@ -50,9 +50,9 @@ test('interest is optional, whitelisted and reaches the email', async () => {
   let payload;
   const capture = async (_, options) => { payload = JSON.parse(options.body); return ok(); };
   assert.equal((await handleContact(request({ ...lead, interest: 'integrations' }), env, capture)).status, 202);
-  assert.match(payload.text, /Interés: Integrar mis herramientas o IA/);
+  assert.match(payload.text, /Interés: Conectar mis herramientas/);
   await handleContact(request({ ...lead, interest: 'automation' }), env, capture);
-  assert.match(payload.text, /Interés: Automatizar tareas repetitivas/);
+  assert.match(payload.text, /Interés: Automatizar tareas repetidas/);
   assert.equal((await handleContact(request(lead), env, capture)).status, 202);
   assert.match(payload.text, /Interés: No indicado/);
   for (const interest of ['ventex', 'saas', 'crypto', 42, '']) {
@@ -372,4 +372,13 @@ test('the lead row keeps optional fields empty and the english locale', () => {
   assert.equal(row.locale, 'en');
   assert.deepEqual([row.phone, row.company, row.message, row.utm_source, row.angle], ['', '', '', '', '']);
   assert.equal(buildLeadRow({ name: 'Ana', email: 'ana@example.com' }, 'whatever').email_status, 'pending');
+});
+test('the short form sends no company and the server still accepts and stores the lead', async () => {
+  // The public form dropped the "Empresa" field; the API and the leads table keep it as an optional, empty value.
+  const { company: _dropped, ...short } = lead;
+  let payload;
+  const response = await handleContact(request({ ...short, phone: '+57 300 123 4567', interest: 'operations' }), env, async (_, options) => { payload = JSON.parse(options.body); return ok(); });
+  assert.equal(response.status, 202);
+  assert.match(payload.text, /WhatsApp o teléfono: \+57 300 123 4567\nEmpresa: No indicada\n/);
+  assert.equal(buildLeadRow({ name: 'Ana', email: 'ana@example.com', phone: '+57 300 123 4567' }, 'pending').company, '');
 });
