@@ -5,16 +5,27 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import HomePage from '../app/components/home-page';
 import StickyCta from '../app/components/sticky-cta';
 import { getDictionary } from '../app/i18n';
-import { CONSENT_OPEN_ATTR } from '../lib/consent';
-import { showStickyCta, STICKY_CTA_TARGET } from '../lib/sticky-cta';
+import { readFileSync } from 'node:fs';
+import { CONSENT_OPEN_ATTR, CONSENT_OPEN_FULL } from '../lib/consent';
+import { showStickyCta, STICKY_CTA_CLOSING, STICKY_CTA_TARGET } from '../lib/sticky-cta';
 
 const bar = (html: string) => html.match(/<div class="sticky-cta"[\s\S]*?<\/div>/)?.[0] ?? '';
 
-test('the bar shows only when the hero cta and the form are out of view and the consent banner is closed', () => {
-  assert.equal(showStickyCta({ heroInView: false, formInView: false, consentOpen: false }), true);
-  for (const heroInView of [true, false]) for (const formInView of [true, false]) for (const consentOpen of [true, false]) {
-    if (!heroInView && !formInView && !consentOpen) continue;
-    assert.equal(showStickyCta({ heroInView, formInView, consentOpen }), false, JSON.stringify({ heroInView, formInView, consentOpen }));
+test('the bar shows only when the hero cta, the form and the closing button are out of view and the consent text is folded', () => {
+  assert.equal(showStickyCta({ heroInView: false, formInView: false, closingInView: false, consentExpanded: false }), true);
+  for (const heroInView of [true, false]) for (const formInView of [true, false]) for (const closingInView of [true, false]) for (const consentExpanded of [true, false]) {
+    if (!heroInView && !formInView && !closingInView && !consentExpanded) continue;
+    const state = { heroInView, formInView, closingInView, consentExpanded };
+    assert.equal(showStickyCta(state), false, JSON.stringify(state));
+  }
+});
+
+test('the closing button the bar steps aside for is on the home page, with the same wording', () => {
+  assert.equal(STICKY_CTA_CLOSING, '.closing-section .button');
+  for (const locale of ['es', 'en'] as const) {
+    const html = renderToStaticMarkup(createElement(HomePage, { locale }));
+    const closing = html.match(/<section class="closing-section"[\s\S]*?<\/section>/)?.[0] ?? '';
+    assert.ok(closing.includes(`<a class="button button-light" href="#hablemos">${getDictionary(locale).hero.cta}`), locale);
   }
 });
 
@@ -58,6 +69,9 @@ test('the bar carries a compact whatsapp button only when a plausible number is 
   }
 });
 
-test('the consent banner signals that it is open through one shared attribute', () => {
+test('the consent banner signals that it is open, and whether its text is unfolded, through one shared attribute', () => {
   assert.equal(CONSENT_OPEN_ATTR, 'data-consent-open');
+  assert.equal(CONSENT_OPEN_FULL, 'full');
+  const bar = readFileSync(new URL('../app/components/sticky-cta.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /getAttribute\(CONSENT_OPEN_ATTR\) === CONSENT_OPEN_FULL/);
 });

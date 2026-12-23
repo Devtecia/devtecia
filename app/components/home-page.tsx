@@ -26,9 +26,10 @@ export default function HomePage({ locale = 'es', angle }: { locale?: Locale; an
         <Hero locale={locale} angle={angle} />
         <Benefits locale={locale} />
         <LeadSection locale={locale} />
+        {/* Proof first: what was already built comes before the list of services and our own products. */}
+        <Cases locale={locale} />
         <Services locale={locale} />
         <Products locale={locale} />
-        <Cases locale={locale} />
         <Process locale={locale} />
         <FAQ locale={locale} />
       </main>

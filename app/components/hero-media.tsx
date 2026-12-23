@@ -7,6 +7,17 @@ export function shouldPlayHero(reducedMotion: boolean | null, paused: boolean) {
   return reducedMotion === false && !paused;
 }
 
+/** Phones never get the video: the same breakpoint the stylesheet uses for the short still image. */
+export const HERO_VIDEO_QUERY = '(min-width: 601px)';
+
+/**
+ * The video element only exists once the browser has said that the screen is wide enough and that motion is allowed.
+ * Until then, and always on phones, the hero is a still frame: nothing else is downloaded.
+ */
+export function shouldMountHeroVideo(wide: boolean | null, reducedMotion: boolean | null) {
+  return wide === true && reducedMotion === false;
+}
+
 export default function HeroMedia({ locale = 'es' }: { locale?: Locale }) {
   const t = getDictionary(locale).heroMedia;
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -14,7 +25,9 @@ export default function HeroMedia({ locale = 'es' }: { locale?: Locale }) {
   const [paused, setPaused] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
-  const enabled = shouldPlayHero(reducedMotion, paused);
+  const [wide, setWide] = useState<boolean | null>(null);
+  const showVideo = shouldMountHeroVideo(wide, reducedMotion) && !failed;
+  const enabled = showVideo && shouldPlayHero(reducedMotion, paused);
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -25,11 +38,18 @@ export default function HeroMedia({ locale = 'es' }: { locale?: Locale }) {
   }, []);
 
   useEffect(() => {
+    const screen = window.matchMedia(HERO_VIDEO_QUERY);
+    const update = () => setWide(screen.matches);
+    update();
+    screen.addEventListener('change', update);
+    return () => screen.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
     const video = videoRef.current;
-    if (!video || failed) return;
+    if (!video) return;
     if (!enabled) {
       video.pause();
-      if (reducedMotion === true) video.load();
       return;
     }
     let cancelled = false;
@@ -40,7 +60,7 @@ export default function HeroMedia({ locale = 'es' }: { locale?: Locale }) {
       cancelled = true;
       video.pause();
     };
-  }, [enabled, failed, reducedMotion]);
+  }, [enabled]);
 
   function togglePlayback() {
     const video = videoRef.current;
@@ -58,11 +78,11 @@ export default function HeroMedia({ locale = 'es' }: { locale?: Locale }) {
   return (
     <figure className="hero-media" aria-label={t.label}>
       <div className="hero-media-stage">
-        {failed ? (
-          // A real frame preserves the composition if the browser cannot decode the video.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="hero-media-image" src="/videos/devtecia-hero-poster.jpg" alt={t.fallbackAlt} width={1280} height={720} />
-        ) : (
+        {/* A real frame of the video. It is the whole hero on phones and with reduced motion, and what stays if the
+            browser cannot decode the video. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="hero-media-image" src="/videos/devtecia-hero-poster.jpg" alt={t.fallbackAlt} width={1280} height={720} />
+        {showVideo && (
           <video
             ref={videoRef}
             className="hero-media-video"
@@ -78,10 +98,8 @@ export default function HeroMedia({ locale = 'es' }: { locale?: Locale }) {
             onPause={() => setPlaying(false)}
             onError={() => { setPlaying(false); setFailed(true); }}
           >
-            {reducedMotion === false && <>
-              <source src="/videos/devtecia-hero.webm" type="video/webm" />
-              <source src="/videos/devtecia-hero.mp4" type="video/mp4" />
-            </>}
+            <source src="/videos/devtecia-hero.webm" type="video/webm" />
+            <source src="/videos/devtecia-hero.mp4" type="video/mp4" />
           </video>
         )}
         <div className="hero-media-header" aria-hidden="true">
@@ -89,7 +107,7 @@ export default function HeroMedia({ locale = 'es' }: { locale?: Locale }) {
         </div>
         <div className="hero-media-footer">
           <p>{t.quote[0]}<br /><strong>{t.quote[1]}</strong></p>
-          {reducedMotion === false && !failed && (
+          {showVideo && (
             <button className="hero-media-control" type="button" onClick={togglePlayback} aria-label={playing ? t.pauseLabel : t.playLabel}>
               <span aria-hidden="true">{playing ? 'Ⅱ' : '▷'}</span>
               {playing ? t.pause : t.play}

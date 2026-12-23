@@ -8,9 +8,8 @@ import { metadata as spanishThanks } from '../app/(es)/gracias/page';
 import { metadata as englishThanks } from '../app/en/thanks/page';
 import { localePath } from '../app/i18n';
 import sitemap from '../app/sitemap';
+import { responseTime, text } from './response-time';
 
-const responseTime = /\b\d+\s*(h|horas|hours|día|días|day|days)\b/i;
-const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const render = (locale: 'es' | 'en') => renderToStaticMarkup(createElement(ThanksPage, { locale }));
 
 test('thanks routes exist per locale', () => {
@@ -37,6 +36,14 @@ test('thanks page has a focusable heading, a way home and the compact chrome', (
     assert.doesNotMatch(text(html), responseTime);
   }
   assert.doesNotMatch(render('en'), /Gracias|Volver al inicio|Recibimos/);
+});
+
+test('thanks page names what was just asked for: the assessment', () => {
+  // The button the visitor pressed said "Pedir mi diagnóstico"; the page that follows has to say the same thing.
+  assert.ok(text(render('es')).includes('Recibimos tu solicitud de diagnóstico. Revisaremos tu caso y te contactaremos para conversar.'));
+  assert.ok(text(render('en')).includes('We received your assessment request. We will review your case and get in touch to talk.'));
+  assert.match(String(spanishThanks.description), /solicitud de diagnóstico/);
+  assert.match(String(englishThanks.description), /assessment request/);
 });
 
 test('whatsapp only appears when a plausible number is configured', () => {

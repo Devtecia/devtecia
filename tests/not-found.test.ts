@@ -13,7 +13,9 @@ test('global 404 is a full branded document in spanish with an english way out',
   assert.match(markup, /devtecia-logo-grafito\.svg/);
   assert.match(markup, /404/);
   assert.match(markup, /<a[^>]*class="button"[^>]*href="\/"/);
-  assert.match(markup, /href="\/hablemos"/);
+  // Its second way out is the same offer as the rest of the site, on the page that leads with it.
+  assert.match(markup, /<a class="text-link" href="\/hablemos">Pide tu diagnóstico sin costo /);
+  assert.doesNotMatch(markup, /Hablemos de tu proyecto/);
   assert.match(markup, /<a[^>]*href="\/en"[^>]*hrefLang="en"/);
   assert.match(markup, /aria-hidden="true"[^>]*class="not-found-route"|class="not-found-route"[^>]*aria-hidden="true"/);
 });

@@ -38,15 +38,21 @@ La lógica vive en `lib/lead-store.mjs` (guardado) y `lib/contact.mjs` (orden y 
 
 ## Campañas de redes sociales
 
-La home incluye el formulario justo después de "El punto de partida" (`#hablemos`); `/hablemos` sigue existiendo para enlaces directos. Todos los botones de la home suben a ese formulario.
+La home incluye el formulario justo después de "El punto de partida" (`#hablemos`); `/hablemos` sigue existiendo para enlaces directos y también abre con el diagnóstico sin costo (en celular, el formulario va antes de la animación y los pasos). Todos los botones de la home suben a ese formulario.
+
+**Orden de la home.** Hero, puntos de partida, formulario, casos, servicios, productos, proceso, preguntas y cierre: la prueba (casos) va antes de la lista de servicios. El menú y el pie siguen ese orden; un test lo vigila.
+
+**Hero en celular.** Hasta 600 px de ancho no se descarga el video: el hero muestra un fotograma fijo y apaisado (`/videos/devtecia-hero-poster.jpg`). El elemento de video solo se crea en pantallas más anchas y sin movimiento reducido (`app/components/hero-media.tsx`).
 
 **Un anuncio por ángulo.** Las tres tarjetas de "El punto de partida" son tres ángulos. Cada anuncio apunta a su URL y la página llega con esa opción elegida y esa tarjeta resaltada:
 
 | Ángulo | Opción preseleccionada | URL del anuncio |
 | --- | --- | --- |
-| `excel` (si todo vive en Excel) | Ordenar mi operación | `https://www.devtecia.com/?a=excel&utm_source=meta&utm_medium=paid_social&utm_campaign=NOMBRE&utm_content=ANUNCIO` |
-| `tareas` (si repites tareas cada día) | Automatizar tareas repetitivas | `...?a=tareas&...` |
-| `medida` (si el software te obliga a adaptarte) | Otra necesidad | `...?a=medida&...` |
+| `excel` (si todo vive en Excel) | Salir de Excel (`operations`) | `https://www.devtecia.com/?a=excel&utm_source=meta&utm_medium=paid_social&utm_campaign=NOMBRE&utm_content=ANUNCIO` |
+| `tareas` (si repites tareas cada día) | Automatizar tareas repetidas (`automation`) | `...?a=tareas&...` |
+| `medida` (si el software te obliga a adaptarte) | Un software a mi medida u otra cosa (`other`) | `...?a=medida&...` |
+
+Las opciones del formulario repiten las palabras del anuncio; los valores que se guardan (`operations`, `automation`, `integrations`, `other`) no cambiaron, así que los informes por interés siguen siendo comparables. El correo interno y `/admin/leads` todavía muestran los nombres anteriores de esas opciones (`lib/contact.mjs`, `lib/admin/leads-input.ts`).
 
 **Titular por ángulo.** Con `?a=excel|tareas|medida` el hero muestra el titular y la descripción de ese ángulo (`hero.angles` en `app/i18n/es.ts` y `en.ts`); sin ángulo, o con uno que no existe, queda el de siempre. No se cambia en el navegador: `next.config.mjs` reescribe `/?a=<ángulo>` (y `/en?a=<ángulo>`) a la página estática `/a/<ángulo>`, así el titular del anuncio ya viene en el HTML y no hay salto al cargar. Esas páginas declaran como canónica la home, que sigue siendo estática y no cambia. Si agregas un ángulo, va en `ANGLES` (`lib/campaign.ts`), en `hero.angles` de ambos idiomas y en la regla de `next.config.mjs` (un test avisa si no coinciden).
 
@@ -60,9 +66,9 @@ Convención de UTM: `utm_source` = `meta` / `google` / `linkedin`; `utm_medium` 
 
 **Google Ads.** Con `NEXT_PUBLIC_GOOGLE_ADS_ID` (`AW-…`) y `NEXT_PUBLIC_GOOGLE_ADS_LEAD_LABEL`, `/gracias` dispara la conversión de Google Ads (`gtag('event', 'conversion', { send_to: 'AW-…/etiqueta', transaction_id })`) una sola vez, con el mismo `event_id` del Pixel y la CAPI como `transaction_id` para que Google no cuente duplicados. Ambos valores salen de Google Ads: **Objetivos > Conversiones > Resumen >** la acción de conversión **> Configuración de la etiqueta > Usar la etiqueta de Google**; en el fragmento del evento, `send_to: 'AW-123456789/AbC…'` trae el ID antes de la barra y la etiqueta después. Opcional: `NEXT_PUBLIC_GOOGLE_ADS_WHATSAPP_LABEL` para una acción secundaria por clic en WhatsApp. Google Ads cuenta como medición: activa el aviso de cookies y solo carga tras aceptar; comparte `gtag.js` con GA4 si ambos están configurados. **Conversiones avanzadas:** si el visitante ya había aceptado al enviar el formulario, el navegador calcula el SHA-256 del email (minúsculas, sin espacios; sin puntos en Gmail) y del teléfono (solo si viene con `+` e indicativo, formato E.164) y guarda **solo esos hashes** en la marca de un solo uso; `/gracias` los pasa con `gtag('set', 'user_data', …)` antes de la conversión. Para que Google los use hay que activar **Conversiones avanzadas** en Google Ads (Objetivos > Configuración, método “Etiqueta de Google”) y aceptar los términos de datos del cliente. Si GA4 está vinculado a Ads, no importes también `generate_lead` como conversión principal: contaría el mismo lead dos veces.
 
-**Consentimiento.** Con algún ID configurado, el sitio muestra un aviso de cookies de medición con **Aceptar** y **Rechazar** al mismo nivel. Los scripts de Meta y GA4 se cargan en el navegador solo después de aceptar; el HTML del servidor no los incluye. La elección se guarda en `localStorage` (`devtecia_tracking_consent`: `granted` / `denied`); si no se puede leer, no se mide nada. El botón **Cookies** del pie de página reabre el aviso; rechazar después de aceptar detiene la carga desde la siguiente visita o recarga. La lógica vive en `lib/consent.ts` y el aviso en `app/components/tracking.tsx`.
+**Consentimiento.** Con algún ID configurado, el sitio muestra un aviso de cookies de medición con **Aceptar** y **Rechazar** al mismo nivel. Los scripts de Meta y GA4 se cargan en el navegador solo después de aceptar; el HTML del servidor no los incluye. La elección se guarda en `localStorage` (`devtecia_tracking_consent`: `granted` / `denied`); si no se puede leer, no se mide nada. El botón **Cookies** del pie de página reabre el aviso; rechazar después de aceptar detiene la carga desde la siguiente visita o recarga. En celular el aviso es una barra corta al pie (título, una línea del texto y los dos botones) para no tapar los botones del hero; «más» despliega el texto completo, que siempre está en la página. Plegado convive con la barra fija del botón; desplegado, la barra se aparta. Es solo presentación: plegar o desplegar no guarda ninguna elección. La lógica vive en `lib/consent.ts` y el aviso en `app/components/tracking.tsx`.
 
-El mensaje del formulario es opcional (nombre y email bastan); si se escribe, mínimo 10 caracteres. No se promete tiempo de respuesta en ninguna parte: un test lo vigila.
+El formulario es corto: nombre, WhatsApp o teléfono, email y un mensaje de tres renglones. Ya no pide la empresa; el servidor y la tabla `leads` la siguen aceptando como dato opcional y queda vacía. El mensaje es opcional (nombre y email bastan); si se escribe, mínimo 10 caracteres. Si el envío falla y hay número de WhatsApp configurado, el error ofrece también ese canal. No se muestran precios ni plazos y no se promete tiempo de respuesta en ninguna parte, tampoco con fórmulas como "muy pronto": un test lo vigila sobre todos los textos de ambos idiomas (`tests/response-time.ts`).
 
 ## Verification
 

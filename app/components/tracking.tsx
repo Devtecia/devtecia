@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { privacyUrl } from '../../lib/campaign';
-import { CONSENT_OPEN_ATTR, CONSENT_OPEN_EVENT, consentText, hasTracking, injectTracking, readConsent, shouldLoadTracking, trackingIds, writeConsent, type Consent, type TrackerWindow } from '../../lib/consent';
+import { CONSENT_OPEN_ATTR, CONSENT_OPEN_EVENT, CONSENT_OPEN_FULL, consentText, hasTracking, injectTracking, readConsent, shouldLoadTracking, trackingIds, writeConsent, type Consent, type TrackerWindow } from '../../lib/consent';
 import type { Dictionary } from '../i18n';
 
 // Meta Pixel, GA4 and Google Ads, switched on only by NEXT_PUBLIC_META_PIXEL_ID / NEXT_PUBLIC_GA_ID /
@@ -18,6 +18,9 @@ export default function Tracking({
 }: Props) {
   const ids = trackingIds(metaPixelId, gaId, googleAdsId);
   const [open, setOpen] = useState(false);
+  // Presentation only: on phones the banner starts as a short bar (title, one line, both buttons) so it never hides the
+  // hero buttons; "más" unfolds the whole text. Wider screens always show it whole and never see the toggle.
+  const [expanded, setExpanded] = useState(false);
   const firstButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const bannerRef = useRef<HTMLElement>(null);
@@ -30,6 +33,7 @@ export default function Tracking({
     else if (consent === null) setOpen(true);
     const reopen = () => {
       returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setExpanded(false);
       setOpen(true);
       requestAnimationFrame(() => firstButton.current?.focus());
     };
@@ -44,9 +48,12 @@ export default function Tracking({
     const banner = bannerRef.current;
     if (!open || !banner) return;
     const root = document.documentElement;
-    const reserve = () => root.style.setProperty('--consent-offset', `${Math.ceil(window.innerHeight - banner.getBoundingClientRect().top) + 16}px`);
+    // On phones the banner rests on top of the sticky CTA, which reserves its own room: count only the banner here.
+    const reserve = () => {
+      const sticky = parseFloat(root.style.getPropertyValue('--sticky-offset')) || 0;
+      root.style.setProperty('--consent-offset', `${Math.ceil(window.innerHeight - banner.getBoundingClientRect().top - sticky) + 16}px`);
+    };
     reserve();
-    root.setAttribute(CONSENT_OPEN_ATTR, '');
     const observer = new ResizeObserver(reserve);
     observer.observe(banner);
     window.addEventListener('resize', reserve);
@@ -54,9 +61,16 @@ export default function Tracking({
       observer.disconnect();
       window.removeEventListener('resize', reserve);
       root.style.removeProperty('--consent-offset');
-      root.removeAttribute(CONSENT_OPEN_ATTR);
     };
   }, [open]);
+
+  // Other bottom-fixed UI (the mobile sticky CTA) reads this to know the banner is on screen, and whether it is unfolded.
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    root.setAttribute(CONSENT_OPEN_ATTR, expanded ? CONSENT_OPEN_FULL : '');
+    return () => root.removeAttribute(CONSENT_OPEN_ATTR);
+  }, [open, expanded]);
 
   if (!enabled || !open) return null;
 
@@ -71,9 +85,13 @@ export default function Tracking({
   };
 
   return (
-    <section ref={bannerRef} className="consent-banner" role="dialog" aria-labelledby="consent-title" aria-describedby="consent-text">
-      <h2 id="consent-title" className="consent-title">{t.title}</h2>
-      <p id="consent-text" className="consent-text">{consentText(t.text, ids, t.and)}{privacy && <> <a className="text-link" href={privacy}>{t.privacy}</a></>}</p>
+    <section ref={bannerRef} className="consent-banner" data-expanded={expanded} role="dialog" aria-labelledby="consent-title" aria-describedby="consent-text">
+      <div className="consent-copy">
+        <h2 id="consent-title" className="consent-title">{t.title}</h2>
+        {/* The whole text is always in the page (and read by screen readers); phones only clip it to one line until asked. */}
+        <p id="consent-text" className="consent-text">{consentText(t.text, ids, t.and)}{privacy && <> <a className="text-link" href={privacy}>{t.privacy}</a></>}</p>
+        <button type="button" className="consent-more" aria-expanded={expanded} aria-controls="consent-text" onClick={() => setExpanded(!expanded)}>{expanded ? t.less : t.more}</button>
+      </div>
       {/* Same weight on purpose: rejecting must be as easy as accepting. */}
       <div className="consent-actions">
         <button ref={firstButton} type="button" className="consent-button" onClick={() => choose('denied')}>{t.reject}</button>

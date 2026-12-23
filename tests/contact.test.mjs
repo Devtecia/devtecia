@@ -373,3 +373,12 @@ test('the lead row keeps optional fields empty and the english locale', () => {
   assert.deepEqual([row.phone, row.company, row.message, row.utm_source, row.angle], ['', '', '', '', '']);
   assert.equal(buildLeadRow({ name: 'Ana', email: 'ana@example.com' }, 'whatever').email_status, 'pending');
 });
+test('the short form sends no company and the server still accepts and stores the lead', async () => {
+  // The public form dropped the "Empresa" field; the API and the leads table keep it as an optional, empty value.
+  const { company: _dropped, ...short } = lead;
+  let payload;
+  const response = await handleContact(request({ ...short, phone: '+57 300 123 4567', interest: 'operations' }), env, async (_, options) => { payload = JSON.parse(options.body); return ok(); });
+  assert.equal(response.status, 202);
+  assert.match(payload.text, /WhatsApp o teléfono: \+57 300 123 4567\nEmpresa: No indicada\n/);
+  assert.equal(buildLeadRow({ name: 'Ana', email: 'ana@example.com', phone: '+57 300 123 4567' }, 'pending').company, '');
+});

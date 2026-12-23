@@ -10,6 +10,8 @@ export const CONSENT_KEY = 'devtecia_tracking_consent';
 export const CONSENT_OPEN_EVENT = 'devtecia:consent-open';
 /** Present on <html> while the banner is on screen, so other bottom-fixed UI (the mobile sticky CTA) can step aside. */
 export const CONSENT_OPEN_ATTR = 'data-consent-open';
+/** Value of that attribute while the banner shows its whole text. On phones it starts folded and leaves room for the sticky CTA. */
+export const CONSENT_OPEN_FULL = 'full';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 

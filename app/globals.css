@@ -99,7 +99,7 @@ section[id] { scroll-margin-top: 96px; }
 .site-menu > a:not(.button):hover, .footer-bottom a:hover { text-decoration: underline; text-underline-offset: 5px; }
 .menu-toggle { display: none; }
 .language-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; }
-.language-switch > a[hreflang] { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 40px; padding: 8px 12px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 20px; text-decoration: none; transition: background 400ms var(--ease), color 400ms var(--ease), transform 400ms var(--ease); }
+.language-switch > a[hreflang] { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 8px 12px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 20px; text-decoration: none; transition: background 400ms var(--ease), color 400ms var(--ease), transform 400ms var(--ease); }
 .language-switch > a[hreflang]:hover { background: var(--mist); color: var(--graphite); }
 .language-switch > a[hreflang]:active { transform: scale(0.98); }
 .language-switch > a[hreflang]:focus-visible { outline: 3px solid var(--steel); outline-offset: 2px; }
@@ -108,7 +108,9 @@ section[id] { scroll-margin-top: 96px; }
 /* The supplied material study is decorative, not a product screenshot. */
 .hero { padding-top: 64px; padding-bottom: 96px; }
 .hero-copy { text-align: center; }
-.hero h1 { font-size: 72px; font-weight: 700; line-height: 1; letter-spacing: -0.055em; margin: 24px auto; max-width: 680px; color: #25292d; background: linear-gradient(90deg, #000000, #666666); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+/* The gradient is clipped to the text and the line height is 1, so descenders on the last line (the g of "negocio.") need
+   their own room: the padding gives it and the margin takes it back, so nothing moves. */
+.hero h1 { font-size: 72px; font-weight: 700; line-height: 1; letter-spacing: -0.055em; margin: 24px auto calc(24px - 0.12em); padding-bottom: 0.12em; max-width: 780px; color: #25292d; background: linear-gradient(90deg, #000000, #666666); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
 .hero-description { font-size: 20px; color: var(--muted); line-height: 28px; max-width: 680px; margin-inline: auto; }
 .hero-actions { display: flex; align-items: center; justify-content: center; gap: 32px; margin-top: 32px; }
 .hero-actions .button { padding: 8px 12px; border-radius: 16px; }
@@ -122,6 +124,8 @@ section[id] { scroll-margin-top: 96px; }
 .hero-media { margin-top: 48px; }
 .hero-media-stage { position: relative; aspect-ratio: 16 / 9; isolation: isolate; overflow: hidden; border-radius: 24px; background: #181818; color: #fafafa; }
 .hero-media-video, .hero-media-image { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* The still frame is always there; the video, only mounted on wider screens, plays on top of it. */
+.hero-media-video { position: absolute; inset: 0; }
 .hero-media-header, .hero-media-footer { position: absolute; left: 32px; right: 32px; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .hero-media-header { top: 24px; font-size: 12px; line-height: 16px; }
 .hero-media-header span, .hero-media-footer p { padding: 8px 12px; background: #181818; border-radius: 8px; }
@@ -466,14 +470,15 @@ section[id] { scroll-margin-top: 96px; }
   .site-nav { min-height: 72px; }
   .site-logo img { width: 140px; }
   .site-menu { top: 72px; padding-inline: 24px; }
-  .hero { padding-top: 40px; padding-bottom: 64px; }
+  .hero { padding-top: 24px; padding-bottom: 40px; }
   .hero-copy { text-align: left; }
-  .hero h1 { font-size: 48px; line-height: 1; letter-spacing: -0.055em; margin-block: 24px; }
+  .hero h1 { font-size: 48px; line-height: 1; letter-spacing: -0.055em; margin-block: 24px calc(24px - 0.12em); }
   .desktop-break { display: none; }
   .hero-description { font-size: 18px; line-height: 28px; }
-  .hero-actions { align-items: flex-start; flex-direction: column; gap: 24px; }
+  .hero-actions { align-items: flex-start; flex-direction: column; gap: 12px; }
   .hero-actions .button { width: 100%; }
-  .hero-proof { font-size: 12px; margin-top: 32px; }
+  /* 44 px touch target; the margin shrinks by what the taller box adds, so the line stays where it was. */
+  .hero-proof { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 12px; margin-top: 8px; }
   .section-heading { margin-bottom: 32px; }
   .section-heading h2, .faq-intro h2 { font-size: 36px; line-height: 1.1; letter-spacing: -0.045em; }
   .section-heading > p:last-child:not(.eyebrow), .split-heading > p { font-size: 16px; }
@@ -514,14 +519,11 @@ section[id] { scroll-margin-top: 96px; }
 }
 
 @media (max-width: 600px) {
-  .hero-media { margin-top: 40px; }
-  .hero-media-stage { aspect-ratio: 4 / 5; border-radius: 16px; }
-  .hero-media-header, .hero-media-footer { left: 16px; right: 16px; }
-  .hero-media-header { top: 16px; }
-  .hero-media-header span:last-child { display: none; }
-  .hero-media-footer { bottom: 16px; flex-wrap: wrap; }
-  .hero-media-footer p { font-size: 20px; line-height: 28px; }
-  .hero-media figcaption { flex-direction: column; gap: 8px; }
+  /* Phones get one short landscape frame and no video (hero-media.tsx never mounts it here): the starting points
+     come right after the buttons instead of a screen of abstract footage. */
+  .hero-media { margin-top: 16px; }
+  .hero-media-stage { aspect-ratio: 5 / 2; border-radius: 16px; }
+  .hero-media-header, .hero-media-footer, .hero-media figcaption { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-copy > * { animation: none; }
@@ -545,7 +547,10 @@ section[id] { scroll-margin-top: 96px; }
 
 /* Contact page. Kept global like the rest of the site so server rendered tests can import the components. */
 .contact-page { padding-block: 48px 96px; }
-.contact-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 80px; align-items: start; }
+.contact-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 80px; align-items: start; }
+/* In the page the form follows the introduction (that is the order on a phone); here it takes the right column. */
+.contact-intro, .contact-more { grid-column: 1; }
+.contact-layout > .contact-panel { grid-column: 2; grid-row: 1 / span 2; }
 .contact-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 0 24px -12px; padding: 8px 12px; border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 20px; transition: background 400ms var(--ease), color 400ms var(--ease), transform 400ms var(--ease); }
 .contact-back span { transition: transform 400ms var(--ease); }
 .contact-back:hover { background: var(--mist); color: var(--graphite); }
@@ -567,13 +572,13 @@ section[id] { scroll-margin-top: 96px; }
 .contact-direct .text-link { color: var(--graphite); gap: 8px; }
 
 .contact-panel { position: sticky; top: 96px; padding: 32px; border-radius: 24px; background: var(--mist); }
-.contact-form { display: flex; flex-direction: column; gap: 24px; }
+.contact-form { --form-gap: 24px; display: flex; flex-direction: column; gap: var(--form-gap); }
 .contact-field { display: flex; flex-direction: column; gap: 8px; }
 .contact-field label, .contact-interest legend { font-size: 14px; font-weight: 600; line-height: 20px; }
 .contact-field label span, .contact-interest legend span { color: var(--muted); font-weight: 400; }
 .contact-field input, .contact-field textarea { width: 100%; min-height: 48px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--graphite); font-size: 16px; line-height: 24px; transition: border-color 400ms var(--ease), box-shadow 400ms var(--ease), background 400ms var(--ease); }
-.contact-field textarea { min-height: 128px; resize: vertical; }
-.contact-field input::placeholder, .contact-field textarea::placeholder { color: #8a939a; }
+.contact-field textarea { min-height: 96px; resize: vertical; }
+.contact-field input::placeholder, .contact-field textarea::placeholder { color: #6b747b; }
 .contact-field input:hover, .contact-field textarea:hover { background: #ffffff; }
 .contact-field input:focus, .contact-field textarea:focus { outline: none; border-color: var(--steel); box-shadow: 0 0 0 4px rgba(82, 102, 119, 0.18); background: #ffffff; }
 .contact-field [aria-invalid="true"] { border-color: #a33a3a; }
@@ -584,7 +589,7 @@ section[id] { scroll-margin-top: 96px; }
 .contact-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .contact-chip { position: relative; display: inline-flex; }
 .contact-chip input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.contact-chip span { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); font-size: 14px; font-weight: 500; line-height: 20px; transition: background 400ms var(--ease), border-color 400ms var(--ease), color 400ms var(--ease), transform 400ms var(--ease); }
+.contact-chip span { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); font-size: 14px; font-weight: 500; line-height: 20px; transition: background 400ms var(--ease), border-color 400ms var(--ease), color 400ms var(--ease), transform 400ms var(--ease); }
 .contact-chip input:hover + span { border-color: var(--steel); }
 .contact-chip input:active + span { transform: scale(0.98); }
 .contact-chip input:checked + span { border-color: var(--graphite); background: var(--graphite); color: var(--paper); }
@@ -594,6 +599,10 @@ section[id] { scroll-margin-top: 96px; }
 .contact-submit:disabled { opacity: 0.65; cursor: progress; transform: none; }
 .contact-notice { color: var(--muted); font-size: 14px; line-height: 20px; }
 .contact-notice-error { color: #8a2222; }
+/* The status line is always in the page for screen readers; while it says nothing it takes no room. */
+.contact-notice:empty { margin-top: calc(-1 * var(--form-gap)); }
+.contact-notice-alt { margin-top: -8px; }
+.contact-notice-alt .text-link { min-height: 44px; font-size: 14px; gap: 8px; }
 .contact-trap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Sent: the message card folds and flies up, then a check draws in (thanks page). Base styles are the final state. */
@@ -696,14 +705,24 @@ section[id] { scroll-margin-top: 96px; }
 @keyframes pb-pulse { from { left: 0; opacity: 0; } 20% { opacity: 1; } 80% { opacity: 1; } to { left: calc(100% - 8px); opacity: 0; } }
 
 @media (max-width: 860px) {
-  .contact-layout { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  .contact-layout { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .contact-layout > .contact-panel { grid-column: 1; grid-row: auto; }
   .contact-panel { position: static; }
+  .contact-more > .platform-build { margin-top: 16px; }
 }
 @media (max-width: 600px) {
   .contact-page { padding-block: 24px 64px; }
   .contact-intro h1 { font-size: 36px; line-height: 40px; letter-spacing: -0.045em; }
   .contact-lead { font-size: 16px; line-height: 24px; }
-  .contact-panel { padding: 24px; }
+  .contact-panel { padding: 24px 20px; }
+  /* Short form on phones: tighter rhythm and the four interests as a two by two grid instead of four rows. */
+  .contact-form { --form-gap: 16px; }
+  .contact-interest legend { margin-bottom: 8px; }
+  .contact-chips { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .contact-chip { display: flex; }
+  .contact-chip span { width: 100%; padding: 6px 12px; border-radius: 12px; font-size: 13px; line-height: 16px; }
+  .contact-note { font-size: 13px; line-height: 18px; }
+  .lead-whatsapp, .not-found-actions .text-link { min-height: 44px; }
   .thanks { min-height: 0; padding-block: 40px 64px; }
   .thanks h1 { font-size: 36px; line-height: 40px; letter-spacing: -0.045em; }
   .thanks-copy { font-size: 16px; line-height: 24px; }
@@ -749,6 +768,7 @@ section[id] { scroll-margin-top: 96px; }
   /* On a phone the form must be one short scroll away from the heading: the three steps would push it a full screen down. */
   .lead-intro .contact-next { display: none; }
   .lead-intro .hero-proof { margin-top: 24px; }
+  .lead-alt { margin-top: 16px; }
 }
 /* Message match: an ad that points at ?a=excel|tareas|medida lights up the starting point it talked about. */
 html[data-angle="excel"] .benefit-card[data-angle="excel"],
@@ -758,9 +778,9 @@ html[data-angle="medida"] .benefit-card[data-angle="medida"] { box-shadow: 0 0 0
 /* Measurement consent: opt-in banner, shown only when a tracking id is configured. Not modal, so the page stays usable. */
 .consent-banner { position: fixed; right: 24px; bottom: 24px; z-index: 40; width: min(480px, calc(100% - 48px)); padding: 24px; border: 1px solid var(--line); border-radius: 24px; background: var(--paper); box-shadow: 0 16px 48px rgba(37, 41, 45, 0.16); }
 /* --consent-offset (banner open) and --sticky-offset (mobile sticky CTA on screen) reserve room so content can scroll
-   above them. Each feature owns its own variable; they never show together, so the larger one wins. */
-html { scroll-padding-bottom: max(var(--consent-offset, 0px), var(--sticky-offset, 0px)); }
-body { padding-bottom: max(var(--consent-offset, 0px), var(--sticky-offset, 0px)); }
+   above them. Each feature owns its own variable; on phones the folded banner rests on top of the bar, so they add up. */
+html { scroll-padding-bottom: calc(var(--consent-offset, 0px) + var(--sticky-offset, 0px)); }
+body { padding-bottom: calc(var(--consent-offset, 0px) + var(--sticky-offset, 0px)); }
 .consent-title { font-size: 16px; font-weight: 700; line-height: 1.5; }
 .consent-text { margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .consent-text .text-link { font-size: 14px; color: var(--graphite); text-decoration: underline; text-underline-offset: 4px; }
@@ -769,13 +789,29 @@ body { padding-bottom: max(var(--consent-offset, 0px), var(--sticky-offset, 0px)
 .consent-button { min-height: 44px; padding: 12px 16px; border: 1px solid var(--graphite); border-radius: 999px; background: var(--paper); color: var(--graphite); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background 400ms var(--ease), color 400ms var(--ease); }
 .consent-button:hover { background: var(--graphite); color: var(--paper); }
 .consent-button:focus-visible, .footer-link-button:focus-visible { outline: 3px solid var(--steel); outline-offset: 2px; }
+/* Only phones fold the text, so only phones get the control that unfolds it. */
+.consent-more { display: none; }
 .footer-link-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .footer-link-button:hover { text-decoration: underline; text-underline-offset: 5px; }
 @media (max-width: 600px) {
-  /* Full width at the bottom with the page gutter, kept compact so it takes as little of the screen as possible. */
-  .consent-banner { right: 16px; bottom: 16px; width: calc(100% - 32px); padding: 16px; border-radius: 20px; }
-  .consent-text { margin-top: 4px; }
-  .consent-actions { margin-top: 12px; }
+  /* A short bar across the bottom: title, one line of the text and both buttons, so someone who lands from an ad still
+     sees the hero buttons. It rests on top of the sticky CTA when that one is on screen. "más" unfolds the whole text. */
+  .consent-banner { right: 0; bottom: var(--sticky-offset, 0px); left: 0; width: auto; padding: 8px 20px calc(8px + env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: 0; box-shadow: 0 -8px 24px rgba(37, 41, 45, 0.08); }
+  .consent-copy { display: flex; align-items: baseline; gap: 8px; }
+  .consent-title { flex: none; font-size: 14px; line-height: 20px; }
+  .consent-text { flex: 1; min-width: 0; margin-top: 0; overflow: hidden; font-size: 13px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+  .consent-text .text-link { display: inline; font-size: 13px; }
+  .consent-more { display: inline-block; flex: none; position: relative; padding: 0; border: 0; background: none; color: var(--graphite); font: inherit; font-size: 13px; font-weight: 600; line-height: 20px; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+  /* 44 px touch target around a one-line link, without making the bar taller. */
+  .consent-more::after { content: ""; position: absolute; inset: -16px -12px -8px; }
+  .consent-more:focus-visible { outline: 3px solid var(--steel); outline-offset: 2px; }
+  .consent-actions { gap: 8px; margin-top: 8px; }
+  .consent-button { padding-block: 8px; line-height: 20px; }
+  .consent-banner[data-expanded="true"] { padding-top: 12px; }
+  .consent-banner[data-expanded="true"] .consent-copy { display: block; }
+  .consent-banner[data-expanded="true"] .consent-text { margin-top: 4px; overflow: visible; white-space: normal; }
+  .consent-banner[data-expanded="true"] .consent-more { margin-top: 4px; }
+  .consent-banner[data-expanded="true"] .consent-actions { margin-top: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .consent-button { transition: none; }
@@ -801,6 +837,14 @@ body { padding-bottom: max(var(--consent-offset, 0px), var(--sticky-offset, 0px)
   .sticky-cta .button { flex: 1 1 auto; min-width: 0; padding-inline: 16px; gap: 8px; }
   /* A square touch target beside the main button; its label is read by screen readers. */
   .sticky-cta .whatsapp-button-icon { flex: 0 0 52px; height: 52px; padding: 0; }
+}
+/* Very narrow phones: the headline keeps to fewer lines and the sticky button to one. */
+@media (max-width: 359px) {
+  .hero h1 { font-size: 40px; }
+  .hero-description { font-size: 16px; line-height: 24px; }
+  .sticky-cta:not([hidden]) { gap: 8px; padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px)); }
+  .sticky-cta .button { padding-inline: 8px; font-size: 14px; white-space: nowrap; }
+  .sticky-cta .button > span[aria-hidden] { display: none; }
 }
 @keyframes sticky-cta-in { from { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) {
