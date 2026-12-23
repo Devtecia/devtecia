@@ -3,6 +3,7 @@ import LeadSection from './lead-section';
 import SiteHeader from './site-header';
 import StickyCta from './sticky-cta';
 import { Benefits, Cases, Closing, FAQ, Hero, Process, Products, Services } from './home-sections';
+import { whatsappUrl, type Angle } from '../../lib/campaign';
 import { getDictionary, siteUrl, type Locale } from '../i18n';
 
 const organization = {
@@ -14,13 +15,15 @@ const organization = {
   email: 'info@devtecia.com',
 };
 
-export default function HomePage({ locale = 'es' }: { locale?: Locale }) {
+export default function HomePage({ locale = 'es', angle }: { locale?: Locale; angle?: Angle }) {
+  const { hero, lead, newTab, skipLink } = getDictionary(locale);
+  const whatsapp = whatsappUrl(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER, lead.whatsappMessage);
   return (
     <>
-      <a className="skip-link" href="#contenido">{getDictionary(locale).skipLink}</a>
+      <a className="skip-link" href="#contenido">{skipLink}</a>
       <SiteHeader locale={locale} />
       <main id="contenido">
-        <Hero locale={locale} />
+        <Hero locale={locale} angle={angle} />
         <Benefits locale={locale} />
         <LeadSection locale={locale} />
         <Services locale={locale} />
@@ -30,7 +33,7 @@ export default function HomePage({ locale = 'es' }: { locale?: Locale }) {
         <FAQ locale={locale} />
       </main>
       <Closing locale={locale} />
-      <StickyCta label={getDictionary(locale).hero.cta} />
+      <StickyCta label={hero.cta} whatsapp={whatsapp ? { href: whatsapp, label: hero.whatsapp, newTab } : undefined} />
       <ScrollReveal />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organization) }} />
     </>
