@@ -7,6 +7,8 @@ export function handleContact(
     META_CAPI_TOKEN?: string;
     META_TEST_EVENT_CODE?: string;
     META_GRAPH_VERSION?: string;
+    NEXT_PUBLIC_SUPABASE_URL?: string;
+    SUPABASE_SERVICE_ROLE_KEY?: string;
   },
   transport?: typeof fetch,
   timeoutMs?: number,
