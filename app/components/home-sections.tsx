@@ -3,21 +3,30 @@ import TaglineReveal from './tagline-reveal';
 import HeroMedia from './hero-media';
 import AiReceiptFlow from './ai-receipt-flow';
 import SiteFooter from './site-footer';
+import WhatsAppLink from './whatsapp-link';
+import { ANGLES, whatsappUrl, type Angle } from '../../lib/campaign';
 import { getDictionary, type Locale } from '../i18n';
 
 type Props = { locale?: Locale };
 
-export function Hero({ locale = 'es' }: Props) {
-  const t = getDictionary(locale).hero;
+// `angle` comes from the campaign routes (/?a=excel|tareas|medida is served by /a/[angle]): the ad's own headline is in
+// the server HTML, so nothing swaps after load. Without it the hero is the default one. The WhatsApp button takes the
+// place of the secondary link only when NEXT_PUBLIC_WHATSAPP_NUMBER holds a plausible number.
+export function Hero({ locale = 'es', angle }: Props & { angle?: Angle }) {
+  const { hero: t, lead, newTab } = getDictionary(locale);
+  const { title, description } = angle ? t.angles[angle] : t;
+  const whatsapp = whatsappUrl(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER, lead.whatsappMessage);
   return (
-    <section className="hero container" aria-labelledby="hero-title">
+    <section className="hero container" aria-labelledby="hero-title" data-hero-angle={angle}>
       <div className="hero-copy">
         <p className="eyebrow">{t.eyebrow}</p>
-        <h1 id="hero-title">{t.title[0]}<br />{t.title[1]}</h1>
-        <p className="hero-description">{t.description}</p>
+        <h1 id="hero-title">{title[0]}<br />{title[1]}</h1>
+        <p className="hero-description">{description}</p>
         <div className="hero-actions">
           <a className="button" href="#hablemos">{t.cta} <span aria-hidden="true">↗</span></a>
-          <a className="text-link" href="#productos">{t.secondary} <span aria-hidden="true">↓</span></a>
+          {whatsapp
+            ? <WhatsAppLink href={whatsapp} label={t.whatsapp} newTab={newTab} variant="button" />
+            : <a className="text-link" href="#productos">{t.secondary} <span aria-hidden="true">↓</span></a>}
         </div>
         <a className="hero-proof" href="#casos">{t.proof} <span aria-hidden="true">↗</span></a>
       </div>
@@ -27,7 +36,7 @@ export function Hero({ locale = 'es' }: Props) {
 }
 
 // The three starting points double as the three campaign angles (?a=excel|tareas|medida).
-const angles = ['excel', 'tareas', 'medida'];
+const angles = ANGLES;
 
 export function Benefits({ locale = 'es' }: Props) {
   const t = getDictionary(locale).benefits;

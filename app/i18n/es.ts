@@ -22,15 +22,31 @@ const es = {
     openMenu: 'Abrir menú',
     closeMenu: 'Cerrar menú',
     links: [['Servicios', '#servicios'], ['Productos', '#productos'], ['Casos', '#casos'], ['Proceso', '#proceso']],
-    cta: 'Hablemos de tu proyecto',
+    cta: 'Pide tu diagnóstico sin costo',
   },
   languageLabel: 'Idioma',
   hero: {
     eyebrow: 'Software a medida · Productos SaaS',
     title: ['Software a la medida', 'de tu operación.'],
     description: 'Tu negocio no funciona como una plantilla. Diseñamos y construimos software que conecta tus procesos y responde a tu forma de trabajar.',
-    cta: 'Hablemos de tu proyecto',
+    cta: 'Pide tu diagnóstico sin costo',
     secondary: 'Conoce nuestros productos',
+    whatsapp: 'Escríbenos por WhatsApp',
+    // One headline per campaign angle (?a=excel|tareas|medida); without an angle the hero keeps title and description.
+    angles: {
+      excel: {
+        title: ['Saca tu negocio', 'de Excel.'],
+        description: 'Si tus ventas, inventario o pedidos viven en hojas de cálculo que nunca coinciden, construimos el sistema que pone todo en un solo lugar, hecho a la medida de cómo trabajas.',
+      },
+      tareas: {
+        title: ['Deja de repetir', 'las mismas tareas.'],
+        description: 'Si tu equipo copia datos de un lado a otro todos los días, conectamos tus herramientas y automatizamos esos pasos para que el trabajo avance solo.',
+      },
+      medida: {
+        title: ['Software que se adapta', 'a tu negocio.'],
+        description: 'Si el programa que usas te obliga a trabajar a su manera, construimos uno alrededor de tu operación, que puedas seguir mejorando.',
+      },
+    },
     proof: 'Del producto propio al ecommerce: conoce Ventex y ENSAMA',
   },
   heroMedia: {
@@ -56,7 +72,7 @@ const es = {
   lead: {
     eyebrow: 'Hablemos',
     title: ['Cuéntanos dónde se te', 'enreda la operación.'],
-    intro: 'Un formulario corto. A partir de lo que nos cuentes, definimos contigo el camino más simple para empezar.',
+    intro: 'Cuéntanos tu proceso y te decimos qué se puede mejorar y por dónde empezar. Sin costo y sin compromiso.',
     proof: 'Ya lo hicimos para otros negocios: conoce Ventex y ENSAMA',
     whatsapp: 'Prefiero escribir por WhatsApp',
     whatsappMessage: 'Hola, quiero contarles mi caso.',
@@ -172,7 +188,7 @@ const es = {
     eyebrow: 'El próximo paso empieza por tu negocio',
     title: ['Cuéntanos qué', 'necesitas resolver.'],
     copy: ['No necesitas llegar con una solución.', 'Empecemos por entender el problema.'],
-    cta: 'Hablemos de tu proyecto',
+    cta: 'Pide tu diagnóstico sin costo',
   },
   footer: {
     logoLabel: 'Devtecia, inicio',
@@ -242,7 +258,7 @@ const es = {
     invalid: 'Revisa los campos marcados.',
     timeout: 'No pudimos confirmar el envío a tiempo. Puedes escribirnos directamente por email.',
     pendingButton: 'Enviando…',
-    submit: 'Cuéntanos tu caso',
+    submit: 'Pedir mi diagnóstico',
     noscript: 'Para usar el formulario, activa JavaScript o escribe a info@devtecia.com.',
   },
   thanks: {

@@ -38,7 +38,7 @@ test('the form asks for little: name and email are the only required fields', ()
   assert.match(html, /<input[^>]*id="phone"[^>]*type="tel"|<input[^>]*type="tel"[^>]*id="phone"/);
   assert.match(html, /WhatsApp o teléfono <span>\(opcional\)<\/span>/);
   assert.equal((html.match(/<input[^>]*type="radio"/g) || []).length, 4);
-  assert.match(html, />Cuéntanos tu caso<\/button>/);
+  assert.match(html, />Pedir mi diagnóstico<\/button>/);
 });
 
 test('copy is localized and promises no response time', () => {
@@ -49,7 +49,21 @@ test('copy is localized and promises no response time', () => {
   assert.match(lead('es'), /Cuéntanos dónde se te<br\/>enreda la operación\./);
   assert.match(lead('en'), /Tell us where your<br\/>operation gets tangled\./);
   assert.doesNotMatch(lead('en'), /Cuéntanos|Hablemos|Enviar|opcional/);
-  assert.match(lead('en'), /Tell us your case/);
+  assert.match(lead('en'), /Request my assessment/);
+});
+
+test('the call to action is the free assessment: header, hero, closing and sticky bar share it, with no price', () => {
+  for (const [locale, cta, intro] of [
+    ['es', 'Pide tu diagnóstico sin costo', 'Cuéntanos tu proceso y te decimos qué se puede mejorar y por dónde empezar. Sin costo y sin compromiso.'],
+    ['en', 'Get your free assessment', 'Tell us about your process and we will tell you what can be improved and where to start. Free and with no commitment.'],
+  ] as const) {
+    const html = home(locale);
+    assert.equal((html.match(new RegExp(`href="#hablemos">${cta}`, 'g')) || []).length, 4, `${locale}: header, hero, closing, sticky bar`);
+    assert.ok(text(html).includes(intro), locale);
+    assert.doesNotMatch(text(html), /Hablemos de tu proyecto|Let’s talk about your project|Cuéntanos tu caso|Tell us your case/);
+    // The site shows no prices: no currency amounts anywhere outside the illustrative receipt.
+    assert.doesNotMatch(text(html.replace(/<aside class="ai-example"[\s\S]*?<\/aside>/, '')), /[$€]\s?\d|\d\s?(COP|USD|EUR)\b|\bdesde \$|\bfrom \$/i);
+  }
 });
 
 test('whatsapp button exists only with a plausible number and carries a prefilled message', () => {

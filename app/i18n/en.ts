@@ -24,15 +24,30 @@ const en: Dictionary = {
     openMenu: 'Open menu',
     closeMenu: 'Close menu',
     links: [['Services', '#servicios'], ['Products', '#productos'], ['Work', '#casos'], ['Process', '#proceso']],
-    cta: 'Let’s talk about your project',
+    cta: 'Get your free assessment',
   },
   languageLabel: 'Language',
   hero: {
     eyebrow: 'Custom software · SaaS products',
     title: ['Software built around', 'how you operate.'],
     description: 'Your business does not run on a template. We design and build software that connects your processes and fits the way you work.',
-    cta: 'Let’s talk about your project',
+    cta: 'Get your free assessment',
     secondary: 'Explore our products',
+    whatsapp: 'Message us on WhatsApp',
+    angles: {
+      excel: {
+        title: ['Get your business', 'out of Excel.'],
+        description: 'If your sales, inventory or orders live in spreadsheets that never match, we build the system that puts everything in one place, tailored to the way you work.',
+      },
+      tareas: {
+        title: ['Stop repeating', 'the same tasks.'],
+        description: 'If your team copies data from one place to another every day, we connect your tools and automate those steps so the work moves forward on its own.',
+      },
+      medida: {
+        title: ['Software that adapts', 'to your business.'],
+        description: 'If the program you use forces you to work its way, we build one around your operation, one you can keep improving.',
+      },
+    },
     proof: 'From our own product to ecommerce: see Ventex and ENSAMA',
   },
   heroMedia: {
@@ -58,7 +73,7 @@ const en: Dictionary = {
   lead: {
     eyebrow: 'Let’s talk',
     title: ['Tell us where your', 'operation gets tangled.'],
-    intro: 'A short form. Based on what you tell us, we define the simplest way to start with you.',
+    intro: 'Tell us about your process and we will tell you what can be improved and where to start. Free and with no commitment.',
     proof: 'We have done it for other businesses: see Ventex and ENSAMA',
     whatsapp: 'I prefer to write on WhatsApp',
     whatsappMessage: 'Hi, I would like to tell you about my case.',
@@ -174,7 +189,7 @@ const en: Dictionary = {
     eyebrow: 'The next step starts with your business',
     title: ['Tell us what', 'you need to solve.'],
     copy: ['You do not need to arrive with a solution.', 'Let’s start by understanding the problem.'],
-    cta: 'Let’s talk about your project',
+    cta: 'Get your free assessment',
   },
   footer: {
     logoLabel: 'Devtecia, home',
@@ -244,7 +259,7 @@ const en: Dictionary = {
     invalid: 'Check the highlighted fields.',
     timeout: 'We could not confirm delivery in time. You can email us directly.',
     pendingButton: 'Sending…',
-    submit: 'Tell us your case',
+    submit: 'Request my assessment',
     noscript: 'To use the form, enable JavaScript or write to info@devtecia.com.',
   },
   thanks: {

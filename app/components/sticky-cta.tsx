@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { CONSENT_OPEN_ATTR } from '../../lib/consent';
+import WhatsAppLink from './whatsapp-link';
 import { showStickyCta, STICKY_CTA_HERO, STICKY_CTA_TARGET, STICKY_OFFSET_VAR, type StickyCtaState } from '../../lib/sticky-cta';
 
 // The server HTML ships the bar hidden, so nothing flashes before hydration; without IntersectionObserver it stays
 // hidden. CSS only lets it appear at phone widths, and while it is on screen it reserves its own height at the bottom
 // of the page (through --sticky-offset) so the last content and the form's submit are never covered.
-export default function StickyCta({ label }: { label: string }) {
+// With a WhatsApp number configured the bar also carries a compact WhatsApp button next to the main one.
+export default function StickyCta({ label, whatsapp }: { label: string; whatsapp?: { href: string; label: string; newTab: string } }) {
   const [visible, setVisible] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
 
@@ -53,6 +55,7 @@ export default function StickyCta({ label }: { label: string }) {
   return (
     <div className="sticky-cta" hidden={!visible} ref={barRef}>
       <a className="button" href={STICKY_CTA_TARGET}>{label} <span aria-hidden="true">↗</span></a>
+      {whatsapp && <WhatsAppLink {...whatsapp} variant="icon" />}
     </div>
   );
 }
