@@ -128,7 +128,7 @@ test('everyone sees the contacts entry in the sidebar', () => {
 test('the list shows name, company, interest, origin, status and email status, and links to the detail', () => {
   const html = list([lead(), lead({ id: '7f1d2c3b-4a5e-4f60-8a71-9b2c3d4e5f61', name: 'Luz', company: '', interest: null, status: 'ganado', email_status: 'failed', utm_source: '', utm_campaign: '', angle: '', referrer: '' })]);
   assert.match(html, new RegExp(`<a href="/admin/leads/${ID}">Ana Ruiz</a>`));
-  for (const text of ['ana@example.com', 'Acme', 'Ordenar mi operación', 'meta · excel-oct · ángulo excel', '9 ene 2027, 14:05', '>Nuevo<', '>Enviado<', 'Sin empresa', 'No indicado', 'Directo', '>Ganado<', '>Falló<', '2 contactos']) {
+  for (const text of ['ana@example.com', 'Acme', 'Salir de Excel', 'meta · excel-oct · ángulo excel', '9 ene 2027, 14:05', '>Nuevo<', '>Enviado<', 'Sin empresa', 'No indicado', 'Directo', '>Ganado<', '>Falló<', '2 contactos']) {
     assert.ok(html.includes(text), text);
   }
   assert.match(html, /1 contacto no llegó por correo/);
@@ -155,7 +155,7 @@ test('the detail shows the whole message escaped, the contact data and a warning
   assert.match(html, /Hola &lt;script&gt;alert\(1\)&lt;\/script&gt;\nSegunda línea/);
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /href="mailto:ana@example\.com"/);
-  for (const text of ['+57 300 123 4567', 'Acme', 'Ordenar mi operación', 'Español', '9 ene 2027, 14:05', 'Falló', 'Este contacto solo está aquí']) assert.ok(html.includes(text), text);
+  for (const text of ['+57 300 123 4567', 'Acme', 'Salir de Excel', 'Español', '9 ene 2027, 14:05', 'Falló', 'Este contacto solo está aquí']) assert.ok(html.includes(text), text);
   const calm = renderToStaticMarkup(createElement(LeadMessage, { lead: lead({ message: '', phone: '', locale: 'en' }) }));
   assert.doesNotMatch(calm, /role="status"/);
   for (const text of ['No escribió un mensaje.', 'No indicado', 'Inglés']) assert.ok(calm.includes(text), text);

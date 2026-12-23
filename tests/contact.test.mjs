@@ -50,9 +50,9 @@ test('interest is optional, whitelisted and reaches the email', async () => {
   let payload;
   const capture = async (_, options) => { payload = JSON.parse(options.body); return ok(); };
   assert.equal((await handleContact(request({ ...lead, interest: 'integrations' }), env, capture)).status, 202);
-  assert.match(payload.text, /Interés: Integrar mis herramientas o IA/);
+  assert.match(payload.text, /Interés: Conectar mis herramientas/);
   await handleContact(request({ ...lead, interest: 'automation' }), env, capture);
-  assert.match(payload.text, /Interés: Automatizar tareas repetitivas/);
+  assert.match(payload.text, /Interés: Automatizar tareas repetidas/);
   assert.equal((await handleContact(request(lead), env, capture)).status, 202);
   assert.match(payload.text, /Interés: No indicado/);
   for (const interest of ['ventex', 'saas', 'crypto', 42, '']) {
