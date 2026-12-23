@@ -16,6 +16,24 @@ Still to verify: `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are 
 
 Access: active members read leads and may update only `status` and `note` (column grant); nobody but the service role inserts or deletes. The table stores no IP address or user agent.
 
+### `0011_contact_rate_limit.sql` (PENDING: not applied)
+
+`0011_contact_rate_limit.sql` creates the `contact_rate_limits` table and the `contact_rate_limit_hit` function: the counter behind the contact form rate limit (see "Límite de envíos" in the main `README.md`). **It has not been applied to production.** Until it is, the website's call to the function fails, the limit does nothing and the form works exactly as before; the server log shows `[rate-limit] not checked, submission allowed: status 404` on each submission.
+
+To apply it, with explicit production deployment authorization:
+
+1. `supabase migration list --linked` and confirm `0011` is the only pending version.
+2. `supabase db push --linked --dry-run --skip-vault`, review that only `0011_contact_rate_limit.sql` would run, then `supabase db push --linked --skip-vault`. (Or apply the file's SQL through the Supabase connector and record it as version `0011`, as was done for `0010`.)
+3. Check afterwards: row level security is on for `contact_rate_limits` and it has no policies; `anon` and `authenticated` have no privileges on the table and cannot execute the function (`select has_function_privilege('anon', 'public.contact_rate_limit_hit(text, integer, integer, integer, integer)', 'execute');` must be `false`, same for `authenticated`).
+4. On the deployed website, send the form six times within ten minutes from one connection: the sixth must show the "too many submissions" message. Delete those test contacts from `leads` afterwards.
+5. Record the date here and change this heading to "applied".
+
+Nothing else has to be configured: the website already has `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. The `CONTACT_RATE_LIMIT_*` variables are optional.
+
+Access: no policies and no grants for `anon` or `authenticated`; only the service role reads, writes or calls the function. The table stores no IP address: keys are `global` or `ip:` plus a keyed SHA-256 computed by the web server, and a check constraint rejects anything else. Rows older than two days are deleted by the function on every call. The SQL was run on a local PostgreSQL 16 with stand-in roles (limits, window expiry, clean up, 40 concurrent calls, refused access for `anon` and `authenticated`); it has not run on Supabase.
+
+To undo it: `drop function public.contact_rate_limit_hit(text, integer, integer, integer, integer); drop table public.contact_rate_limits;`. The website then goes back to having no limit.
+
 ## CLI quick path
 
 The installed CLI is `2.119.0`. Authentication is local to your machine; never commit tokens, database passwords, or `.temp/` files.

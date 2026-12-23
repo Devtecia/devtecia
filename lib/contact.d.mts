@@ -9,6 +9,11 @@ export function handleContact(
     META_GRAPH_VERSION?: string;
     NEXT_PUBLIC_SUPABASE_URL?: string;
     SUPABASE_SERVICE_ROLE_KEY?: string;
+    CONTACT_RATE_LIMIT_SALT?: string;
+    CONTACT_RATE_LIMIT_MAX?: string;
+    CONTACT_RATE_LIMIT_WINDOW_SECONDS?: string;
+    CONTACT_RATE_LIMIT_GLOBAL_MAX?: string;
+    CONTACT_RATE_LIMIT_GLOBAL_WINDOW_SECONDS?: string;
   },
   transport?: typeof fetch,
   timeoutMs?: number,

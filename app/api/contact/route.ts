@@ -16,5 +16,11 @@ export async function POST(request: Request) {
     // With both set, every accepted contact is stored in `leads` before the email (lib/lead-store.mjs).
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    // Rate limit (lib/rate-limit.mjs): active with the two values above and migration 0011; these only tune it.
+    CONTACT_RATE_LIMIT_SALT: process.env.CONTACT_RATE_LIMIT_SALT,
+    CONTACT_RATE_LIMIT_MAX: process.env.CONTACT_RATE_LIMIT_MAX,
+    CONTACT_RATE_LIMIT_WINDOW_SECONDS: process.env.CONTACT_RATE_LIMIT_WINDOW_SECONDS,
+    CONTACT_RATE_LIMIT_GLOBAL_MAX: process.env.CONTACT_RATE_LIMIT_GLOBAL_MAX,
+    CONTACT_RATE_LIMIT_GLOBAL_WINDOW_SECONDS: process.env.CONTACT_RATE_LIMIT_GLOBAL_WINDOW_SECONDS,
   }, fetch, 8000, after);
 }
