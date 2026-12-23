@@ -750,3 +750,14 @@
 .admin .version-list a[aria-current="true"] { box-shadow: inset 2px 0 0 var(--ink); }
 .admin .version-list span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .admin .version-list small { color: var(--muted); font-size: 12px; line-height: 16px; }
+
+/* Leads (/admin/leads) */
+.admin .lead-filters .field { flex: 0 1 240px; }
+.admin .lead-table { min-width: 860px; }
+.admin .lead-table .lead-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.admin .lead-table .lead-source { overflow-wrap: anywhere; }
+.admin .lead-status--nuevo, .admin .lead-email--pending { background: #fff0bd; color: #5c4400; }
+.admin .lead-status--ganado, .admin .lead-email--sent { background: #dff3ab; color: #344712; }
+.admin .lead-email--failed, .admin .lead-email--not_configured { background: var(--danger-bg); color: var(--danger); }
+.admin .lead-message { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; }
+.admin .lead-form h2 { font-size: 20px; line-height: 28px; font-weight: 700; }

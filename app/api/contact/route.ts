@@ -4,7 +4,8 @@ import { handleContact } from '../../../lib/contact.mjs';
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
-  // `after` sends the Meta Conversions API event once the response is out, so it never delays the visitor.
+  // `after` sends the Meta Conversions API event and records the email outcome on the stored lead once the response
+  // is out, so neither delays the visitor.
   return handleContact(request, {
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     CONTACT_FROM_EMAIL: process.env.CONTACT_FROM_EMAIL,
@@ -12,5 +13,8 @@ export async function POST(request: Request) {
     META_CAPI_TOKEN: process.env.META_CAPI_TOKEN,
     META_TEST_EVENT_CODE: process.env.META_TEST_EVENT_CODE,
     META_GRAPH_VERSION: process.env.META_GRAPH_VERSION,
+    // With both set, every accepted contact is stored in `leads` before the email (lib/lead-store.mjs).
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
   }, fetch, 8000, after);
 }

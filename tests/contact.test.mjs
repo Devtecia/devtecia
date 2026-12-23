@@ -211,3 +211,165 @@ test('with a scheduler the conversions api runs after the response, never before
   assert.equal((await handleContact(metaRequest(), metaEnv, failing, 8000, job => failedJobs.push(job))).status, 502);
   assert.equal(failedJobs.length, 0);
 });
+// Lead storage: with Supabase configured every accepted contact is stored before the email, so a failed email never
+// loses it. The database is the same mocked transport: no network, no real project.
+const { leadStoreConfig, buildLeadRow } = await import('../lib/lead-store.mjs');
+const storeEnv = { ...env, NEXT_PUBLIC_SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-key' };
+const leadId = '6f1d2c3b-4a5e-4f60-8a71-9b2c3d4e5f60';
+const isStore = url => url.startsWith('https://project.supabase.co/rest/v1/leads');
+const isEmail = url => url === 'https://api.resend.com/emails';
+/** Routes every outbound call. `db` and `mail` replace the default successful answers. */
+const world = ({ db, mail } = {}) => {
+  const calls = [];
+  const transport = async (url, options) => {
+    calls.push({ url, method: options.method, headers: options.headers, payload: JSON.parse(options.body), signal: options.signal });
+    if (isStore(url)) return db ? db(url, options) : options.method === 'POST' ? Response.json([{ id: leadId }], { status: 201 }) : new Response(null, { status: 204 });
+    if (isEmail(url)) return mail ? mail(url, options) : ok();
+    return Response.json({ events_received: 1 });
+  };
+  return [calls, transport];
+};
+const quiet = async run => {
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try { await run(warnings); } finally { console.warn = originalWarn; }
+  return warnings;
+};
+const full = { ...lead, name: ' Ana Ruiz ', company: ' Acme ', phone: '+57 300 123 4567', interest: 'operations', attribution: { utm_source: 'meta', utm_medium: 'paid_social', utm_campaign: 'excel-oct', utm_content: 'ad-1', angle: 'excel', fbclid: 'abc123', landing: '/', referrer: 'https://l.instagram.com/', evil: 'x' } };
+test('the lead is stored before the email, with the form fields and attribution and no ip or user agent', async () => {
+  const [calls, transport] = world();
+  const response = await handleContact(request(full, { 'x-forwarded-for': '203.0.113.7', 'user-agent': 'TestAgent/1.0' }), storeEnv, transport);
+  assert.equal(response.status, 202);
+  assert.deepEqual(calls.map(call => [call.method, call.url]), [
+    ['POST', 'https://project.supabase.co/rest/v1/leads?select=id'],
+    ['POST', 'https://api.resend.com/emails'],
+    ['PATCH', `https://project.supabase.co/rest/v1/leads?id=eq.${leadId}`],
+  ]);
+  const [insert, , mark] = calls;
+  assert.equal(insert.headers.apikey, 'service-key');
+  assert.equal(insert.headers.Authorization, 'Bearer service-key');
+  assert.equal(insert.headers.Prefer, 'return=representation');
+  assert.deepEqual(insert.payload, {
+    name: 'Ana Ruiz', email: 'ana@example.com', phone: '+57 300 123 4567', company: 'Acme', interest: 'operations',
+    message: 'Necesitamos conectar nuestro inventario.', locale: 'es', email_status: 'pending',
+    utm_source: 'meta', utm_medium: 'paid_social', utm_campaign: 'excel-oct', utm_content: 'ad-1', utm_term: '', fbclid: 'abc123', gclid: '',
+    angle: 'excel', referrer: 'https://l.instagram.com/', landing: '/',
+  });
+  assert.doesNotMatch(JSON.stringify(insert.payload), /203\.0\.113\.7|TestAgent/);
+  assert.deepEqual(mark.payload, { email_status: 'sent' });
+});
+test('stored and email accepted: success, and the row is marked sent after the response when a scheduler exists', async () => {
+  const [calls, transport] = world();
+  const jobs = [];
+  assert.equal((await handleContact(request(), storeEnv, transport, 8000, job => jobs.push(job))).status, 202);
+  assert.equal(calls.filter(call => call.method === 'PATCH').length, 0);
+  assert.equal(jobs.length, 1);
+  await jobs[0]();
+  assert.deepEqual(calls.at(-1).payload, { email_status: 'sent' });
+});
+test('stored but the email fails: the visitor still gets success and the row is marked failed', async () => {
+  await quiet(async () => {
+    for (const mail of [async () => new Response('', { status: 429 }), async () => Response.json({}), async () => { throw new Error('network'); }]) {
+      const [calls, transport] = world({ mail });
+      const response = await handleContact(request(), storeEnv, transport);
+      assert.equal(response.status, 202);
+      assert.match((await response.json()).message, /^Tu consulta fue aceptada/);
+      assert.deepEqual(calls.at(-1).payload, { email_status: 'failed' });
+    }
+    // An email that hangs past the limit is also a stored lead, not an error.
+    const [calls, transport] = world({ mail: () => new Promise(() => {}) });
+    assert.equal((await handleContact(request(), storeEnv, transport, 20)).status, 202);
+    assert.deepEqual(calls.at(-1).payload, { email_status: 'failed' });
+  });
+});
+test('not stored but the email is accepted: success as before, with nothing to mark', async () => {
+  const warnings = await quiet(async () => {
+    for (const db of [async () => new Response('{"message":"relation does not exist"}', { status: 404 }), async () => { throw new Error('network'); }, async () => Response.json([]), async () => Response.json([{ id: 'not-a-uuid' }])]) {
+      const [calls, transport] = world({ db });
+      assert.equal((await handleContact(request(), storeEnv, transport)).status, 202);
+      assert.deepEqual(calls.map(call => call.method), ['POST', 'POST']);
+      assert.ok(isEmail(calls[1].url));
+    }
+  });
+  assert.equal(warnings.length, 4);
+  for (const warning of warnings) assert.doesNotMatch(warning, /ana@example|service-key|Ana/);
+});
+test('neither stored nor emailed: the same errors as before', async () => {
+  await quiet(async () => {
+    const db = async () => new Response('', { status: 500 });
+    const [, failing] = world({ db, mail: async () => new Response('', { status: 500 }) });
+    const failed = await handleContact(request(), storeEnv, failing);
+    assert.equal(failed.status, 502);
+    assert.match((await failed.json()).message, /^No pudimos confirmar el envío\. Conservamos/);
+    const [, hanging] = world({ db, mail: () => new Promise(() => {}) });
+    assert.equal((await handleContact(request(), storeEnv, hanging, 20)).status, 504);
+  });
+});
+test('a slow database never extends the wait: the save is cut short and the email still goes out within the limit', async () => {
+  await quiet(async () => {
+    let signal;
+    const [calls, transport] = world({ db: (_, options) => { signal = options.signal; return new Promise(() => {}); } });
+    const started = Date.now();
+    assert.equal((await handleContact(request(), storeEnv, transport, 200)).status, 202);
+    assert.ok(Date.now() - started < 190, 'the save took at most half of the limit');
+    assert.equal(signal.aborted, true);
+    assert.ok(isEmail(calls.at(-1).url));
+    // Database and email both hanging: the total stays within the existing limit.
+    const [, stuck] = world({ db: () => new Promise(() => {}), mail: () => new Promise(() => {}) });
+    const again = Date.now();
+    assert.equal((await handleContact(request(), storeEnv, stuck, 200)).status, 504);
+    assert.ok(Date.now() - again < 290, 'bounded by the existing limit');
+  });
+});
+test('without supabase configured nothing is stored and the behaviour is the current one', async () => {
+  for (const config of [env, { ...env, NEXT_PUBLIC_SUPABASE_URL: 'https://project.supabase.co' }, { ...env, SUPABASE_SERVICE_ROLE_KEY: 'service-key' }, { ...storeEnv, NEXT_PUBLIC_SUPABASE_URL: 'not a url' }, { ...storeEnv, NEXT_PUBLIC_SUPABASE_URL: 'http://project.supabase.co' }, { ...storeEnv, SUPABASE_SERVICE_ROLE_KEY: 'a\nb' }]) {
+    assert.equal(leadStoreConfig(config), null);
+    const [calls, transport] = world();
+    assert.equal((await handleContact(request(), config, transport)).status, 202);
+    assert.equal(calls.length, 1);
+    assert.ok(isEmail(calls[0].url));
+    const [, failing] = world({ mail: async () => new Response('', { status: 500 }) });
+    assert.equal((await handleContact(request(), config, failing)).status, 502);
+  }
+  assert.equal((await handleContact(request(), {}, ok)).status, 503);
+  assert.deepEqual(leadStoreConfig(storeEnv), { endpoint: 'https://project.supabase.co/rest/v1/leads', key: 'service-key' });
+});
+test('without an email provider a stored lead is still accepted and marked as not configured', async () => {
+  const { RESEND_API_KEY: _key, ...noEmail } = storeEnv;
+  const [calls, transport] = world();
+  assert.equal((await handleContact(request(), noEmail, transport)).status, 202);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].payload.email_status, 'not_configured');
+  await quiet(async () => {
+    const [, broken] = world({ db: async () => new Response('', { status: 500 }) });
+    assert.equal((await handleContact(request(), noEmail, broken)).status, 503);
+  });
+});
+test('invalid submissions are never stored', async () => {
+  const [calls, transport] = world();
+  for (const patch of [{ email: 'invalid' }, { website: 'bot' }, { message: 'short' }]) {
+    assert.equal((await handleContact(request({ ...lead, ...patch }), storeEnv, transport)).status, 400);
+  }
+  assert.equal((await handleContact(request(lead, { origin: 'https://evil.example' }), storeEnv, transport)).status, 403);
+  assert.equal(calls.length, 0);
+});
+test('the conversions api still runs only after an accepted email, stored lead or not', async () => {
+  const trackedEnv = { ...metaEnv, ...storeEnv };
+  const [calls, transport] = world();
+  assert.equal((await handleContact(metaRequest(), trackedEnv, transport)).status, 202);
+  assert.equal(capiCalls(calls).length, 1);
+  assert.doesNotMatch(JSON.stringify(calls[0].payload), /203\.0\.113\.7|TestAgent|fb\.1\./);
+  await quiet(async () => {
+    const [failed, failing] = world({ mail: async () => new Response('', { status: 500 }) });
+    assert.equal((await handleContact(metaRequest(), trackedEnv, failing)).status, 202);
+    assert.equal(capiCalls(failed).length, 0);
+  });
+});
+test('the lead row keeps optional fields empty and the english locale', () => {
+  const row = buildLeadRow({ name: 'Ana', email: 'ana@example.com', locale: 'en' }, 'pending');
+  assert.equal(row.interest, null);
+  assert.equal(row.locale, 'en');
+  assert.deepEqual([row.phone, row.company, row.message, row.utm_source, row.angle], ['', '', '', '', '']);
+  assert.equal(buildLeadRow({ name: 'Ana', email: 'ana@example.com' }, 'whatever').email_status, 'pending');
+});

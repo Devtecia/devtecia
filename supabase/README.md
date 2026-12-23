@@ -1,12 +1,28 @@
 # Supabase
 
-Database schema for the internal admin at `/admin`.
+Database schema for the internal admin at `/admin` and for the contact form leads.
 
 ## Production status
 
 Devtecia production (`izquyzflamarupavwrds`) has migrations `0001`–`0004` applied. Their CLI history was reconciled on 2026-10-12 after verifying the existing baseline and Marketing schema. Do not replay these files or reset production.
 
 `0007_staff.sql` (staff directory and time off, `/admin/staff`) was applied on 2026-12-15 and recorded as version `0007`. `0006_organization_workspace.sql` was recovered from the production migration record on the same day (function bodies verified by checksum), so local and remote history match again. `0008_notes_blocks.sql` (more note blocks, nesting and icons) was applied the same day and recorded as `0008`. `0009_notes_history_comments_images.sql` (note history, comments and pictures) was applied on 2026-12-15 and recorded as `0009` (function bodies verified by checksum).
+
+### Pending: `0010_leads.sql` (NOT applied)
+
+`0010_leads.sql` creates the `leads` table: every contact from the website form, its campaign origin, a follow up status and an internal note (`/admin/leads`). **It has not been applied to production or to any database**, and it was only checked by source tests, never run against Postgres. Until it is applied the form keeps working as before: the save fails quietly and the contact still arrives by email, but nothing is stored and `/admin/leads` shows an error.
+
+To apply it, with explicit production deployment authorization:
+
+```bash
+supabase migration list --linked                      # 0010 must be the only pending version
+supabase db push --linked --dry-run --skip-vault      # must list only 0010_leads.sql
+supabase db push --linked --skip-vault
+```
+
+Then verify: `supabase migration list --linked` shows `0010` on both sides; in the SQL editor, `select count(*) from public.leads;` works and `select relrowsecurity from pg_class where oid = 'public.leads'::regclass;` returns `true`. The website also needs `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the hosting environment (the admin already uses both). Send one test contact from the site and confirm it appears in `/admin/leads`. Record the date here once applied.
+
+Access: active members read leads and may update only `status` and `note` (column grant); nobody but the service role inserts or deletes. The table stores no IP address or user agent.
 
 ## CLI quick path
 

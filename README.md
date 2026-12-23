@@ -12,8 +12,29 @@ Next.js website with a contact form at `/hablemos`.
 | --- | --- |
 | `RESEND_API_KEY` | Resend API credential; never expose it to the browser. |
 | `CONTACT_FROM_EMAIL` | Sender address on a domain verified in Resend, optionally `Devtecia <address@domain>`. |
+| `NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` | With both set, every accepted contact is stored in the `leads` table before the email. The service role key is server-only. |
 
-The recipient is fixed server-side to `info@devtecia.com`. The visitor's email is the reply-to address. Missing configuration returns an unavailable error, not success. Restart the server after changing environment variables.
+The recipient is fixed server-side to `info@devtecia.com`. The visitor's email is the reply-to address. Missing email configuration returns an unavailable error, not success, unless the contact was stored (see below). Restart the server after changing environment variables.
+
+## Dónde quedan los contactos
+
+Cada envío válido del formulario se **guarda primero** en la tabla `leads` de Supabase y **después** se envía el correo a `info@devtecia.com`. El equipo los ve y les hace seguimiento en el panel interno, en **Contactos** (`/admin/leads`): lista por fecha con origen (campaña y ángulo), estado (`nuevo`, `contactado`, `propuesta`, `ganado`, `descartado`), nota interna y estado del correo.
+
+| Guardado | Correo | Qué ve el visitante | Qué queda |
+| --- | --- | --- | --- |
+| Sí | Aceptado | Éxito | Fila con correo **Enviado**. |
+| Sí | Falla o no responde a tiempo | Éxito: el contacto está a salvo | Fila con correo **Falló** y un aviso en `/admin/leads`. Nadie recibió el correo: hay que responderle desde el panel. |
+| No | Aceptado | Éxito, como antes | Solo el correo, y un aviso `[leads] lead not saved` en el log del servidor (sin datos personales). |
+| No | Falla | El mismo error de antes (502 / 504) | Nada: el visitante conserva sus campos para reintentar. |
+
+- **Sin Supabase configurado** (falta `NEXT_PUBLIC_SUPABASE_URL` o `SUPABASE_SERVICE_ROLE_KEY`) no se guarda nada y el formulario se comporta exactamente como antes. Lo mismo ocurre mientras la migración `0010_leads.sql` no esté aplicada: el guardado falla y solo queda el correo (ver `supabase/README.md`).
+- **Sin Resend configurado** pero con el contacto guardado, el visitante ve éxito y la fila queda con correo **No configurado**.
+- **Tiempo de espera.** El guardado tiene su propio límite corto (2,5 s) y sale del mismo límite total de 8 s, así que el visitante nunca espera más que antes; al correo siempre le queda al menos la mitad. Si el guardado se corta por tiempo se trata como no guardado, aunque la fila pudo haber quedado escrita. El estado del correo se anota después de responder al visitante (`after` de Next.js); si esa anotación falla, la fila queda como **Sin confirmar**. Un correo que no respondió a tiempo se marca **Falló** aunque Resend pudo haberlo entregado.
+- **Qué se guarda.** Nombre, email, teléfono, empresa, interés, mensaje, idioma y el origen (UTM, `fbclid`/`gclid`, ángulo, referrer y página de llegada: lo mismo que ya llegaba en el correo). **No se guarda IP ni user agent.** Solo los usuarios activos del panel pueden leer los contactos, y solo pueden cambiar el estado y la nota; lo que escribió el visitante no se edita. El sitio escribe con la clave de servicio, que nunca llega al navegador.
+- **Política de tratamiento de datos.** Antes de pautar, la política publicada (`NEXT_PUBLIC_PRIVACY_URL`) debe decir que los datos del formulario **se almacenan** (no solo que se envían por correo), con qué fin (responder y hacer seguimiento a la consulta), quién los ve y cómo pedir su corrección o eliminación. Hoy no hay borrado desde el panel ni plazo automático de retención: una solicitud de eliminación se atiende a mano en Supabase.
+- La medición no cambió: el `Lead` de la Conversions API sigue saliendo solo cuando Resend acepta el correo. Si el contacto se guardó pero el correo falló, el visitante llega a `/gracias` y el Pixel del navegador sí cuenta el lead (con consentimiento); el servidor no lo envía.
+
+La lógica vive en `lib/lead-store.mjs` (guardado) y `lib/contact.mjs` (orden y resultados).
 
 ## Campañas de redes sociales
 
@@ -48,15 +69,16 @@ npx tsx --test tests/*.test.ts
 npm run build
 ```
 
-Tests use a mocked transport: they do not contact Resend or send email. The `.mjs` server module has a colocated `.d.mts` declaration for TypeScript callers without enabling JavaScript project-wide.
+Tests use a mocked transport: they do not contact Resend, Supabase or Meta, send no email and store nothing. The `.mjs` server module has a colocated `.d.mts` declaration for TypeScript callers without enabling JavaScript project-wide.
 
 ## Before production
 
 - Configure Resend account credentials and a verified sending domain outside this repository; DNS and deployment changes require authorization.
 - Put `/api/contact` behind a production rate-limiting/abuse-control gate at the hosting edge. This implementation does not claim distributed rate limiting. Origin checks and a honeypot are defense-in-depth, not authentication or bot protection.
 - Verify the hosting proxy preserves the public request URL origin. The endpoint rejects absent or mismatched Origin headers.
+- Apply migration `0010_leads.sql` (see `supabase/README.md`) and confirm `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set in hosting; then send one real test contact and check it appears in `/admin/leads`. Lead storage has only been tested with a mocked database.
 - Run an authorized end-to-end email check and browser accessibility/mobile QA. No live email delivery has been verified locally.
 
-An accepted response means Resend returned an email ID; it does not guarantee inbox delivery. Timeouts have an uncertain delivery outcome, and manually retrying may create duplicates. There is no automatic retry. No lead database or sensitive application logging is added; Resend and hosting retention must be reviewed for production data handling. Submitted details are used to respond to the inquiry, not to enroll visitors in marketing.
+An accepted response means the contact was stored in `leads`, or Resend returned an email ID, or both; it does not guarantee inbox delivery. Timeouts have an uncertain delivery outcome, and manually retrying may create duplicates (also duplicate rows in `leads`). There is no automatic email retry. Contacts are stored in Supabase once migration `0010_leads.sql` is applied (see "Dónde quedan los contactos"); no sensitive application logging is added. Supabase, Resend and hosting retention must be reviewed for production data handling, and the published data policy must state that contacts are stored. Submitted details are used to respond to the inquiry, not to enroll visitors in marketing.
 
 API reference: https://resend.com/docs/api-reference/emails/send-email
