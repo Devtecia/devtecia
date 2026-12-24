@@ -31,11 +31,26 @@ Cada envío válido del formulario se **guarda primero** en la tabla `leads` de 
 - **Sin Supabase configurado** (falta `NEXT_PUBLIC_SUPABASE_URL` o `SUPABASE_SERVICE_ROLE_KEY`) no se guarda nada y el formulario se comporta exactamente como antes. Lo mismo ocurre mientras la migración `0010_leads.sql` no esté aplicada: el guardado falla y solo queda el correo (ver `supabase/README.md`).
 - **Sin Resend configurado** pero con el contacto guardado, el visitante ve éxito y la fila queda con correo **No configurado**.
 - **Tiempo de espera.** El guardado tiene su propio límite corto (2,5 s) y sale del mismo límite total de 8 s, así que el visitante nunca espera más que antes; al correo siempre le queda al menos la mitad. Si el guardado se corta por tiempo se trata como no guardado, aunque la fila pudo haber quedado escrita. El estado del correo se anota después de responder al visitante (`after` de Next.js); si esa anotación falla, la fila queda como **Sin confirmar**. Un correo que no respondió a tiempo se marca **Falló** aunque Resend pudo haberlo entregado.
-- **Qué se guarda.** Nombre, email, teléfono, empresa, interés, mensaje, idioma y el origen (UTM, `fbclid`/`gclid`, ángulo, referrer y página de llegada: lo mismo que ya llegaba en el correo). **No se guarda IP ni user agent.** Solo los usuarios activos del panel pueden leer los contactos, y solo pueden cambiar el estado y la nota; lo que escribió el visitante no se edita. El sitio escribe con la clave de servicio, que nunca llega al navegador.
+- **Qué se guarda.** Nombre, email, teléfono, empresa, interés, mensaje, idioma y el origen (UTM, `fbclid`/`gclid`, ángulo, referrer y página de llegada: lo mismo que ya llegaba en el correo). **No se guarda IP ni user agent.** Solo los usuarios activos del panel pueden leer los contactos, y solo pueden cambiar el estado y la nota; lo que escribió el visitante no se edita. Un administrador además puede eliminar un contacto (ver "Solicitudes de eliminación de datos"). El sitio escribe con la clave de servicio, que nunca llega al navegador.
 - **Política de tratamiento de datos.** Antes de pautar, la política publicada (`NEXT_PUBLIC_PRIVACY_URL`) debe decir que los datos del formulario **se almacenan** (no solo que se envían por correo), con qué fin (responder y hacer seguimiento a la consulta), quién los ve y cómo pedir su corrección o eliminación. Hoy no hay borrado desde el panel ni plazo automático de retención: una solicitud de eliminación se atiende a mano en Supabase.
 - La medición no cambió: el `Lead` de la Conversions API sigue saliendo solo cuando Resend acepta el correo. Si el contacto se guardó pero el correo falló, el visitante llega a `/gracias` y el Pixel del navegador sí cuenta el lead (con consentimiento); el servidor no lo envía.
 
 La lógica vive en `lib/lead-store.mjs` (guardado) y `lib/contact.mjs` (orden y resultados).
+
+## Solicitudes de eliminación de datos
+
+La política de tratamiento de datos (Ley 1581 de 2012) promete eliminar los datos de quien lo pida. Para atender una solicitud hay que hacer **tres cosas**, y el panel solo hace la primera:
+
+1. **Borrar el contacto en el panel.** Un **administrador** abre el contacto en `/admin/leads`, baja a **Eliminar contacto**, pulsa el botón y confirma con **Sí, eliminar**. La fila se borra de forma definitiva: no hay papelera, no queda copia ni registro del contenido, y no se puede deshacer. Si la persona escribió varias veces hay una fila por envío: revisa la lista y borra cada una.
+2. **Borrar a mano el correo recibido.** Cada contacto también llegó como correo al buzón `info@devtecia.com`. **El panel NO lo borra.** Hay que buscar el correo (y sus respuestas, reenvíos y la papelera del buzón) y eliminarlo.
+3. **Borrar a mano lo que Resend conserve.** Resend conserva en sus registros los correos que envió (qué guarda y por cuánto tiempo depende de su retención). **El panel tampoco lo borra.** Hay que eliminarlo desde la cuenta de Resend o pedirlo a su soporte, y revisar su política de retención.
+
+Detalles del borrado en el panel:
+
+- **Quién puede.** Solo los usuarios con rol **Administrador**. Los demás miembros ven la sección con un aviso, sin botón. El permiso se comprueba en el servidor (la acción revisa la sesión y el rol) y otra vez en la base de datos (política de borrado solo para administradores, migración `0012_leads_delete.sql`); no usa la clave de servicio.
+- **Requiere la migración `0012_leads_delete.sql`**, que está **pendiente de aplicar** (ver `supabase/README.md`). Hasta entonces el botón aparece, pero la base de datos rechaza el borrado y el panel muestra un error; el contacto sigue guardado.
+- **No hay bitácora.** El panel no tiene registro de auditoría, así que no queda anotado quién borró qué. Si se necesita constancia de que la solicitud se atendió, hay que llevarla aparte, sin copiar los datos de la persona.
+- Los respaldos de Supabase pueden conservar la fila hasta que venzan según el plan contratado.
 
 ## Límite de envíos
 

@@ -4,7 +4,8 @@ import { getLead } from '../../../../../lib/admin/leads';
 import { getAdminSession } from '../../../../../lib/admin/session';
 import { isUuid } from '../../../../../lib/admin/task-input';
 import Topbar from '../../topbar';
-import { updateLead } from '../actions';
+import { deleteLead, updateLead } from '../actions';
+import LeadDelete from '../lead-delete';
 import { LeadMessage, LeadOrigin } from '../lead-detail';
 import LeadForm from '../lead-form';
 import { LeadStatusBadge } from '../lead-list';
@@ -38,6 +39,7 @@ export default async function LeadPage({ params }: { params: Params }) {
           </div>
           <div className="staff-column">
             <LeadMessage lead={lead} />
+            <LeadDelete action={deleteLead} leadId={lead.id} canDelete={session.profile.role === 'admin'} />
           </div>
         </div>
       </main>

@@ -14,13 +14,19 @@ Devtecia production (`izquyzflamarupavwrds`) has migrations `0001`–`0004` appl
 
 Still to verify: `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set in the hosting environment of the website (the admin already uses both), and one test contact sent from the site appears in `/admin/leads`.
 
-Access: active members read leads and may update only `status` and `note` (column grant); nobody but the service role inserts or deletes. The table stores no IP address or user agent.
+Access: active members read leads and may update only `status` and `note` (column grant); nobody but the service role inserts. Since `0012`, an active admin may delete a lead; nobody else but the service role deletes. The table stores no IP address or user agent.
 
 ### `0011_contact_rate_limit.sql` (applied 2026-12-24)
 
 `0011_contact_rate_limit.sql` creates the `contact_rate_limits` table and the `contact_rate_limit_hit` function: the counter behind the contact form rate limit (see "Límite de envíos" in the main `README.md`). It was applied to production on 2026-12-24 (UTC) through the Supabase connector and recorded as version `0011`. Checked afterwards: six calls with a test key and a limit of five returned five `ok` and one `origin`; the test rows were removed; row level security is on; `anon` and `authenticated` can neither read the table nor execute the function.
 
 Still to verify: the limit acting on the deployed website (the IP headers of the hosting and the 429 message in a browser).
+
+### `0012_leads_delete.sql` (applied 2026-12-24)
+
+`0012_leads_delete.sql` lets an active **admin** delete a lead, so the team can honour a data erasure request from `/admin/leads/<id>` (see "Solicitudes de eliminación de datos" in the main `README.md`). It adds one row level security policy, `"Admins delete leads"` (`for delete to authenticated using (public.is_admin())`), and `grant delete on public.leads to authenticated`. It was applied to production on 2026-12-24 (UTC) through the Supabase connector and recorded as version `0012`. Checked afterwards: the three policies on `leads` are select and update for active members and delete for admins; `anon` cannot delete; `authenticated` still cannot insert.
+
+Still to verify: deleting a test lead from the panel as an admin, and that a member sees no delete button.
 
 ## CLI quick path
 
