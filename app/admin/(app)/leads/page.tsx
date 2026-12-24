@@ -9,7 +9,9 @@ import LeadList from './lead-list';
 export const metadata: Metadata = { title: 'Contactos' };
 
 export default async function LeadsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const filter = parseLeadFilter(await searchParams);
+  const query = await searchParams;
+  const filter = parseLeadFilter(query);
+  const deleted = query.aviso === 'eliminado';
   const session = await getAdminSession();
   if (session.status !== 'active') redirect('/admin/login');
 
@@ -29,6 +31,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             <p>Las consultas que llegan por el formulario del sitio, con su origen y su seguimiento.</p>
           </div>
         </header>
+        {deleted ? <p role="status" className="form-message lead-deleted">Contacto eliminado de forma definitiva.</p> : null}
         {leads
           ? <LeadList leads={leads} filter={filter} limit={LEADS_LIMIT} />
           : <div className="form-message form-message--error" role="alert">No pudimos cargar los contactos. Los que ya llegaron siguen guardados. <a href="/admin/leads">Volver a intentar</a></div>}

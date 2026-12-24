@@ -14,13 +14,31 @@ Devtecia production (`izquyzflamarupavwrds`) has migrations `0001`–`0004` appl
 
 Still to verify: `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set in the hosting environment of the website (the admin already uses both), and one test contact sent from the site appears in `/admin/leads`.
 
-Access: active members read leads and may update only `status` and `note` (column grant); nobody but the service role inserts or deletes. The table stores no IP address or user agent.
+Access: active members read leads and may update only `status` and `note` (column grant); nobody but the service role inserts. Until `0012` is applied, nobody but the service role deletes either. The table stores no IP address or user agent.
 
 ### `0011_contact_rate_limit.sql` (applied 2026-12-24)
 
 `0011_contact_rate_limit.sql` creates the `contact_rate_limits` table and the `contact_rate_limit_hit` function: the counter behind the contact form rate limit (see "Límite de envíos" in the main `README.md`). It was applied to production on 2026-12-24 (UTC) through the Supabase connector and recorded as version `0011`. Checked afterwards: six calls with a test key and a limit of five returned five `ok` and one `origin`; the test rows were removed; row level security is on; `anon` and `authenticated` can neither read the table nor execute the function.
 
 Still to verify: the limit acting on the deployed website (the IP headers of the hosting and the 429 message in a browser).
+
+### `0012_leads_delete.sql` (PENDING: not applied)
+
+`0012_leads_delete.sql` lets an active **admin** delete a lead, so the team can honour a data erasure request from `/admin/leads/<id>` (see "Solicitudes de eliminación de datos" in the main `README.md`). It adds one row level security policy, `"Admins delete leads"` (`for delete to authenticated using (public.is_admin())`), and `grant delete on public.leads to authenticated`. It creates no table, column or function and changes no existing row. Members keep exactly what they had: read, and update `status` and `note`.
+
+It has **not** been applied to production. It was tested only on a throwaway local PostgreSQL 16 cluster with stand-ins for the Supabase roles and `auth.uid()`.
+
+Until it is applied: the "Eliminar contacto" button is visible to admins, but the database refuses the delete (`42501`, permission denied) and the panel shows "La base de datos no permitió eliminar el contacto". Nothing is deleted and nothing else breaks. A lead can still be removed by hand from the Supabase dashboard (service role).
+
+To apply it, after explicit authorization:
+
+1. `supabase migration list --linked` and `supabase db push --linked --dry-run --skip-vault`: the only pending migration must be `0012`.
+2. Apply it (`supabase db push --linked --skip-vault`, or the SQL through the Supabase connector, then record it as version `0012`).
+3. Check: `select policyname, cmd from pg_policies where tablename = 'leads';` lists `Admins delete leads` for `DELETE`; `select has_table_privilege('authenticated', 'public.leads', 'DELETE'), has_table_privilege('anon', 'public.leads', 'DELETE');` returns `true, false`.
+4. In the panel: as a member, the section shows no button; as an admin, send a test contact from the site, delete it in `/admin/leads` and confirm the row is gone.
+5. Move this section to "applied" with the date.
+
+To undo: `drop policy "Admins delete leads" on public.leads; revoke delete on public.leads from authenticated;`.
 
 ## CLI quick path
 

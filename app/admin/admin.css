@@ -761,3 +761,10 @@
 .admin .lead-email--failed, .admin .lead-email--not_configured { background: var(--danger-bg); color: var(--danger); }
 .admin .lead-message { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; }
 .admin .lead-form h2 { font-size: 20px; line-height: 28px; font-weight: 700; }
+.admin .lead-deleted { margin-bottom: 24px; }
+.admin .lead-delete { display: grid; gap: 16px; border-color: #f2b4a6; }
+.admin .lead-delete h2 { font-size: 20px; line-height: 28px; font-weight: 700; }
+.admin .lead-delete p { margin: 0; }
+.admin .lead-delete-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.admin .lead-delete-confirm p { flex: 1 1 100%; color: var(--danger); font-weight: 600; }
+.admin .lead-delete .button { min-height: 44px; }

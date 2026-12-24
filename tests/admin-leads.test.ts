@@ -5,14 +5,17 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import AdminSidebar from '../app/admin/(app)/admin-sidebar';
 import { LeadMessage, LeadOrigin } from '../app/admin/(app)/leads/lead-detail';
+import LeadDelete from '../app/admin/(app)/leads/lead-delete';
 import LeadForm from '../app/admin/(app)/leads/lead-form';
 import LeadList from '../app/admin/(app)/leads/lead-list';
 import {
   formatLeadDate, LEAD_EMAIL_STATUSES, LEAD_STATUSES, leadSource, needsAttention, parseLeadFilter, parseLeadUpdate, type Lead,
 } from '../lib/admin/leads-input';
+import { LEAD_REMOVAL_MESSAGES, removeLead, type RemovalResult } from '../lib/admin/lead-removal';
 import type { AdminProfile } from '../lib/admin/session-types';
 
 const sql = readFileSync(new URL('../supabase/migrations/0010_leads.sql', import.meta.url), 'utf8').toLowerCase();
+const deleteSql = readFileSync(new URL('../supabase/migrations/0012_leads_delete.sql', import.meta.url), 'utf8').toLowerCase();
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 const ID = '6f1d2c3b-4a5e-4f60-8a71-9b2c3d4e5f60';
@@ -24,7 +27,9 @@ const lead = (overrides: Partial<Lead> = {}): Lead => ({
   status: 'nuevo', note: '', email_status: 'sent', created_at: '2027-01-09T19:05:00Z', updated_at: '2027-01-09T19:05:00Z', ...overrides,
 });
 
-// --- Migration (source assertions; it has not been applied to any database) ---
+// --- Migration (source assertions) ---
+// 0010 gave the team no way to remove a lead, and the assertions on 0010 below still hold for that file.
+// 0012 opens the delete to admins only; its own tests are under "Deleting a lead".
 
 test('leads enable row level security and only active members read and update them', () => {
   assert.match(sql, /alter table public\.leads enable row level security/);
@@ -203,4 +208,111 @@ test('the contact endpoint passes the storage settings to the handler and the se
   assert.match(route, /NEXT_PUBLIC_SUPABASE_URL: process\.env\.NEXT_PUBLIC_SUPABASE_URL/);
   assert.match(route, /SUPABASE_SERVICE_ROLE_KEY: process\.env\.SUPABASE_SERVICE_ROLE_KEY/);
   assert.doesNotMatch(route + source('../lib/lead-store.mjs'), /NEXT_PUBLIC_[A-Z_]*SERVICE/);
+});
+
+// --- Deleting a lead ---
+
+test('migration 0012 lets only admins delete leads and opens nothing else', () => {
+  const statements = deleteSql.replace(/--.*$/gm, '').split(';').map(statement => statement.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  assert.deepEqual(statements, [
+    'create policy "admins delete leads" on public.leads for delete to authenticated using (public.is_admin())',
+    'grant delete on public.leads to authenticated',
+  ]);
+  assert.doesNotMatch(deleteSql, /\b(anon|public\.is_active_member|security definer|drop|truncate|insert)\b/);
+});
+
+const session = (role: 'admin' | 'member') => ({ status: 'active', profile: { role } });
+const recorder = (result: RemovalResult | Error = { data: { id: ID }, error: null }) => {
+  const calls: string[] = [];
+  return { calls, run: async (id: string) => { calls.push(id); if (result instanceof Error) throw result; return result; } };
+};
+
+test('an admin deletes the lead by id', async () => {
+  const database = recorder();
+  assert.deepEqual(await removeLead(session('admin'), ID, database.run), { ok: true });
+  assert.deepEqual(database.calls, [ID]);
+});
+
+test('members, inactive and signed out sessions never reach the database', async () => {
+  const database = recorder();
+  const member = await removeLead(session('member'), ID, database.run);
+  assert.deepEqual(member, { ok: false, reason: 'forbidden', message: 'Solo un administrador puede eliminar contactos.' });
+  for (const who of [{ status: 'signed-out' }, { status: 'inactive' }, { status: 'inactive', profile: { role: 'admin' } }]) {
+    const result = await removeLead(who, ID, database.run);
+    assert.ok(!result.ok && result.reason === 'signed-out', who.status);
+  }
+  for (const who of [{ status: 'active' }, { status: 'active', profile: {} }, { status: 'active', profile: { role: 'Admin' } }]) {
+    const result = await removeLead(who, ID, database.run);
+    assert.ok(!result.ok && result.reason === 'forbidden');
+  }
+  assert.deepEqual(database.calls, []);
+});
+
+test('an invalid id is refused before the database and a lead that is gone says so', async () => {
+  const database = recorder();
+  for (const id of [null, undefined, '', 'abc', `${ID}' or 1=1`, [ID], 42, new Blob(['x'])]) {
+    const result = await removeLead(session('admin'), id, database.run);
+    assert.ok(!result.ok && result.reason === 'invalid', String(id));
+  }
+  assert.deepEqual(database.calls, []);
+  const gone = await removeLead(session('admin'), ID, recorder({ data: null, error: null }).run);
+  assert.deepEqual(gone, { ok: false, reason: 'missing', message: LEAD_REMOVAL_MESSAGES.missing });
+  assert.match(LEAD_REMOVAL_MESSAGES.missing, /ya no existe/);
+});
+
+test('a database refusal, a database error and a network failure keep the lead and explain it', async () => {
+  const refused = await removeLead(session('admin'), ID, recorder({ data: null, error: { code: '42501' } }).run);
+  assert.ok(!refused.ok && refused.reason === 'refused');
+  for (const failure of [{ data: null, error: { code: '57014' } }, { data: null, error: {} }, new Error('fetch failed')]) {
+    const result = await removeLead(session('admin'), ID, recorder(failure).run);
+    assert.ok(!result.ok && result.reason === 'failed');
+    assert.match(result.message, /Sigue guardado/);
+  }
+});
+
+test('the delete action checks the session and the role on the server, deletes as the signed in user and redirects with a notice', () => {
+  const actions = source('../app/admin/(app)/leads/actions.ts');
+  const body = actions.slice(actions.indexOf('export async function deleteLead('));
+  assert.ok(body.length > 0 && actions.indexOf('export async function deleteLead(') > 0);
+  assert.match(body, /const session = await getAdminSession\(\);\s+if \(session\.status !== 'active'\) redirect\('\/admin\/login'\);/);
+  assert.match(body, /await removeLead\(session, formData\.get\('id'\), async id => \{/);
+  assert.match(body, /\.from\('leads'\)\.delete\(\)\.eq\('id', id\)\.select\('id'\)/);
+  assert.ok(body.indexOf('getAdminSession()') < body.indexOf('removeLead(') && body.indexOf('removeLead(') < body.indexOf('createClient()'));
+  assert.match(body, /if \(!result\.ok\) \{[\s\S]*?return \{ message: result\.message[\s\S]*?\}\s+revalidatePath\('\/admin\/leads'\);\s+redirect\('\/admin\/leads\?aviso=eliminado'\);/);
+  // The role comes from the session read on the server, never from the form.
+  assert.doesNotMatch(body, /formData\.get\('(role|canDelete|admin)'\)/);
+  // Nothing about the contact is logged, and the row is not soft deleted or copied.
+  assert.doesNotMatch(body, /console\.|\.insert\(|\.update\(|archived|deleted_at/);
+  const removal = source('../lib/admin/lead-removal.ts');
+  assert.ok(removal.indexOf("session.profile?.role !== 'admin'") < removal.indexOf('deleteRow(rawId)'));
+  assert.doesNotMatch(removal, /console\./);
+});
+
+test('the list confirms a deletion only when it is told to', () => {
+  const page = source('../app/admin/(app)/leads/page.tsx');
+  assert.match(page, /const deleted = query\.aviso === 'eliminado';/);
+  assert.match(page, /\{deleted \? <p role="status" className="form-message lead-deleted">Contacto eliminado de forma definitiva\.<\/p> : null\}/);
+});
+
+test('the delete zone explains itself, asks before deleting and shows no button to members', () => {
+  const zone = (canDelete: boolean) => renderToStaticMarkup(createElement(LeadDelete, { action: async () => ({}), leadId: ID, canDelete }));
+  const admin = zone(true);
+  assert.match(admin, /<section class="panel lead-delete" aria-labelledby="lead-delete-title"><h2 id="lead-delete-title">Eliminar contacto<\/h2>/);
+  assert.ok(admin.includes('Se borra de forma definitiva. Úsalo cuando la persona pida eliminar sus datos o sea una prueba.'));
+  assert.match(admin, new RegExp(`<input type="hidden" name="id" value="${ID}"`));
+  // The first button only opens the confirmation: it cannot submit the form.
+  assert.match(admin, /<button class="button button--danger" type="button">Eliminar contacto<\/button>/);
+  assert.doesNotMatch(admin, /type="submit"|Sí, eliminar/);
+  const member = zone(false);
+  assert.match(member, /Solo un administrador puede eliminar contactos/);
+  assert.doesNotMatch(member, /<button|<form|<input/);
+
+  const code = source('../app/admin/(app)/leads/lead-delete.tsx');
+  assert.doesNotMatch(code, /window\.confirm|\bconfirm\(/);
+  assert.match(code, /role="group" aria-labelledby="lead-delete-question"/);
+  assert.match(code, /¿Eliminar este contacto\? No se puede deshacer\./);
+  assert.match(code, /type="submit" disabled=\{pending\}[^>]*>\{pending \? 'Eliminando…' : 'Sí, eliminar'\}/);
+  assert.match(code, /unstable_rethrow\(error\);\s+return \{ message: NETWORK_ERROR \}/);
+  assert.match(source('../app/admin/(app)/leads/[id]/page.tsx'), /<LeadDelete action=\{deleteLead\} leadId=\{lead\.id\} canDelete=\{session\.profile\.role === 'admin'\} \/>/);
+  assert.match(source('../app/admin/admin.css'), /\.admin \.lead-delete \.button \{ min-height: 44px; \}/);
 });
