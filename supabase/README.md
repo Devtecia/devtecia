@@ -16,6 +16,12 @@ Still to verify: `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are 
 
 Access: active members read leads and may update only `status` and `note` (column grant); nobody but the service role inserts or deletes. The table stores no IP address or user agent.
 
+### `0011_contact_rate_limit.sql` (applied 2026-12-24)
+
+`0011_contact_rate_limit.sql` creates the `contact_rate_limits` table and the `contact_rate_limit_hit` function: the counter behind the contact form rate limit (see "Límite de envíos" in the main `README.md`). It was applied to production on 2026-12-24 (UTC) through the Supabase connector and recorded as version `0011`. Checked afterwards: six calls with a test key and a limit of five returned five `ok` and one `origin`; the test rows were removed; row level security is on; `anon` and `authenticated` can neither read the table nor execute the function.
+
+Still to verify: the limit acting on the deployed website (the IP headers of the hosting and the 429 message in a browser).
+
 ## CLI quick path
 
 The installed CLI is `2.119.0`. Authentication is local to your machine; never commit tokens, database passwords, or `.temp/` files.

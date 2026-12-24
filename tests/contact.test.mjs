@@ -218,10 +218,19 @@ const storeEnv = { ...env, NEXT_PUBLIC_SUPABASE_URL: 'https://project.supabase.c
 const leadId = '6f1d2c3b-4a5e-4f60-8a71-9b2c3d4e5f60';
 const isStore = url => url.startsWith('https://project.supabase.co/rest/v1/leads');
 const isEmail = url => url === 'https://api.resend.com/emails';
-/** Routes every outbound call. `db` and `mail` replace the default successful answers. */
-const world = ({ db, mail } = {}) => {
+const isLimiter = url => url === 'https://project.supabase.co/rest/v1/rpc/contact_rate_limit_hit';
+/**
+ * Routes every outbound call. `db`, `mail` and `limit` replace the default successful answers. The rate limit check
+ * (always allowed by default) is kept apart in `calls.limiter`, so `calls` stays the storage, email and Meta traffic.
+ */
+const world = ({ db, mail, limit } = {}) => {
   const calls = [];
+  calls.limiter = [];
   const transport = async (url, options) => {
+    if (isLimiter(url)) {
+      calls.limiter.push({ url, method: options.method, headers: options.headers, body: options.body, payload: JSON.parse(options.body), signal: options.signal });
+      return limit ? limit(url, options) : Response.json('ok');
+    }
     calls.push({ url, method: options.method, headers: options.headers, payload: JSON.parse(options.body), signal: options.signal });
     if (isStore(url)) return db ? db(url, options) : options.method === 'POST' ? Response.json([{ id: leadId }], { status: 201 }) : new Response(null, { status: 204 });
     if (isEmail(url)) return mail ? mail(url, options) : ok();
@@ -381,4 +390,232 @@ test('the short form sends no company and the server still accepts and stores th
   assert.equal(response.status, 202);
   assert.match(payload.text, /WhatsApp o teléfono: \+57 300 123 4567\nEmpresa: No indicada\n/);
   assert.equal(buildLeadRow({ name: 'Ana', email: 'ana@example.com', phone: '+57 300 123 4567' }, 'pending').company, '');
+});
+
+// Rate limit: with Supabase configured, one call to the SQL function counts the submission and decides. `counter` is an
+// in-memory copy of that function (supabase/migrations/0011_contact_rate_limit.sql) with a clock the test moves.
+const { rateLimitConfig, senderAddress, senderKey, checkRateLimit, RATE_LIMIT_DEFAULTS } = await import('../lib/rate-limit.mjs');
+const { readFileSync } = await import('node:fs');
+const counter = () => {
+  const rows = new Map();
+  const state = { now: Date.UTC(2026, 11, 23, 15, 0, 0), rows };
+  const hit = (key, seconds) => {
+    const id = `${key}|${Math.floor(state.now / 1000 / seconds) * seconds}`;
+    rows.set(id, (rows.get(id) ?? 0) + 1);
+    return rows.get(id);
+  };
+  state.limit = async (_, options) => {
+    const { p_key: key, p_limit: max, p_window_seconds: seconds, p_global_limit: globalMax, p_global_window_seconds: globalSeconds } = JSON.parse(options.body);
+    if (key !== null && !/^[0-9a-f]{64}$/.test(key)) return new Response('{"code":"22023"}', { status: 400 });
+    if (key !== null && max > 0 && hit(`ip:${key}`, seconds) > max) return Response.json('origin');
+    if (globalMax > 0 && hit('global', globalSeconds) > globalMax) return Response.json('global');
+    return Response.json('ok');
+  };
+  return state;
+};
+const from = (ip, body = lead, headers = {}) => request(body, { 'x-forwarded-for': ip, ...headers });
+const statuses = async (count, makeRequest, config, transport) => {
+  const seen = [];
+  for (let index = 0; index < count; index += 1) seen.push((await handleContact(makeRequest(index), config, transport)).status);
+  return seen;
+};
+test('under and at the limit every submission goes through; the next one gets 429 and nothing is stored, emailed or sent to meta', async () => {
+  const limiter = counter();
+  const [calls, transport] = world({ limit: limiter.limit });
+  const trackedEnv = { ...metaEnv, ...storeEnv };
+  assert.deepEqual(await statuses(5, () => metaRequest(), trackedEnv, transport), [202, 202, 202, 202, 202]);
+  assert.equal(calls.filter(call => isEmail(call.url)).length, 5);
+  assert.equal(capiCalls(calls).length, 5);
+  const before = calls.length;
+  for (const lang of ['', '?lang=en']) {
+    const blocked = await handleContact(new Request(`https://devtecia.com/api/contact${lang}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://devtecia.com', 'x-forwarded-for': '203.0.113.7' }, body: JSON.stringify(tracked) }), trackedEnv, transport);
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get('cache-control'), 'no-store');
+    const { message } = await blocked.json();
+    assert.match(message, lang ? /^We received too many submissions/ : /^Recibimos demasiados envíos/);
+    assert.match(message, /info@devtecia\.com/);
+    // Same rule as tests/response-time.ts: the alternative is offered without promising when anyone will answer.
+    assert.doesNotMatch(message, /\b\d+\s*(h|horas|hours|día|días|day|days|min|minutos|minutes)\b|muy pronto|very soon|en breve|a la brevedad|lo antes posible|as soon as possible|shortly|right away|de inmediato/i);
+  }
+  assert.equal(calls.length, before, 'no lead row, no email, no conversions api event');
+  assert.equal(calls.limiter.length, 7);
+});
+test('the limit is per sender: another address is not blocked, and a blocked sender does not use up the global allowance', async () => {
+  const limiter = counter();
+  const [, transport] = world({ limit: limiter.limit });
+  assert.deepEqual(await statuses(8, () => from('203.0.113.7'), storeEnv, transport), [202, 202, 202, 202, 202, 429, 429, 429]);
+  assert.equal((await handleContact(from('198.51.100.20'), storeEnv, transport)).status, 202);
+  assert.equal([...limiter.rows].find(([id]) => id.startsWith('global|'))[1], 6);
+});
+test('when the window expires the sender can submit again', async () => {
+  const limiter = counter();
+  const [, transport] = world({ limit: limiter.limit });
+  assert.deepEqual(await statuses(6, () => from('203.0.113.7'), storeEnv, transport), [202, 202, 202, 202, 202, 429]);
+  limiter.now += 9 * 60 * 1000;
+  assert.equal((await handleContact(from('203.0.113.7'), storeEnv, transport)).status, 429, 'still inside the same window');
+  limiter.now += 60 * 1000;
+  assert.equal((await handleContact(from('203.0.113.7'), storeEnv, transport)).status, 202);
+});
+test('the global limit stops a flood that comes from many addresses, and it also resets', async () => {
+  const limiter = counter();
+  const [calls, transport] = world({ limit: limiter.limit });
+  const seen = await statuses(RATE_LIMIT_DEFAULTS.globalMax + 2, index => from(`198.51.100.${index}`), storeEnv, transport);
+  assert.deepEqual(seen.slice(-3), [202, 429, 429]);
+  assert.equal(calls.filter(call => isEmail(call.url)).length, RATE_LIMIT_DEFAULTS.globalMax);
+  limiter.now += 60 * 60 * 1000;
+  assert.equal((await handleContact(from('198.51.100.1'), storeEnv, transport)).status, 202);
+});
+test('thresholds come from the environment, fall back to the defaults when invalid, and 0 turns a limit off', async () => {
+  assert.deepEqual(RATE_LIMIT_DEFAULTS, { max: 5, windowSeconds: 600, globalMax: 60, globalWindowSeconds: 3600 });
+  const tuned = { ...storeEnv, CONTACT_RATE_LIMIT_MAX: '2', CONTACT_RATE_LIMIT_WINDOW_SECONDS: '120', CONTACT_RATE_LIMIT_GLOBAL_MAX: '3', CONTACT_RATE_LIMIT_GLOBAL_WINDOW_SECONDS: '300' };
+  const { max, windowSeconds, globalMax, globalWindowSeconds } = rateLimitConfig(tuned);
+  assert.deepEqual({ max, windowSeconds, globalMax, globalWindowSeconds }, { max: 2, windowSeconds: 120, globalMax: 3, globalWindowSeconds: 300 });
+  const limiter = counter();
+  const [calls, transport] = world({ limit: limiter.limit });
+  assert.deepEqual(await statuses(3, () => from('203.0.113.7'), tuned, transport), [202, 202, 429]);
+  assert.deepEqual(calls.limiter[0].payload, { p_key: senderKey(new Headers({ 'x-forwarded-for': '203.0.113.7' }), 'service-key'), p_limit: 2, p_window_seconds: 120, p_global_limit: 3, p_global_window_seconds: 300 });
+  assert.deepEqual(await statuses(2, index => from(`198.51.100.${index}`), tuned, transport), [202, 429], 'the global limit of 3');
+  for (const bad of ['', 'abc', '-1', '1.5', '1e3', '9999999', ' ']) {
+    const config = rateLimitConfig({ ...storeEnv, CONTACT_RATE_LIMIT_MAX: bad, CONTACT_RATE_LIMIT_WINDOW_SECONDS: bad, CONTACT_RATE_LIMIT_GLOBAL_MAX: bad, CONTACT_RATE_LIMIT_GLOBAL_WINDOW_SECONDS: bad });
+    assert.deepEqual([config.max, config.windowSeconds, config.globalMax, config.globalWindowSeconds], [5, 600, 60, 3600], bad);
+  }
+  assert.equal(rateLimitConfig({ ...storeEnv, CONTACT_RATE_LIMIT_WINDOW_SECONDS: '5' }).windowSeconds, 600, 'a window under a minute is not accepted');
+  // Both limits off: the counter is not even called.
+  const [off, offTransport] = world({ limit: limiter.limit });
+  assert.deepEqual(await statuses(8, () => from('203.0.113.7'), { ...storeEnv, CONTACT_RATE_LIMIT_MAX: '0', CONTACT_RATE_LIMIT_GLOBAL_MAX: '0' }, offTransport), Array(8).fill(202));
+  assert.equal(off.limiter.length, 0);
+});
+test('the counter fails open: errors, a missing migration, odd answers and a network failure never block a contact', async () => {
+  const warnings = await quiet(async () => {
+    for (const limit of [async () => new Response('{"message":"Could not find the function"}', { status: 404 }), async () => new Response('', { status: 500 }), async () => { throw new Error('network'); }, async () => Response.json('blocked'), async () => Response.json({ verdict: 'origin' }), async () => Response.json(null), async () => new Response('not json')]) {
+      const [calls, transport] = world({ limit });
+      assert.equal((await handleContact(from('203.0.113.7'), storeEnv, transport)).status, 202);
+      assert.deepEqual(calls.map(call => call.method), ['POST', 'POST', 'PATCH'], 'stored, emailed and marked as usual');
+    }
+  });
+  assert.equal(warnings.length, 7);
+  for (const warning of warnings) {
+    assert.match(warning, /^\[rate-limit\] not checked, submission allowed: (status \d{3}|network|unexpected)$/);
+    assert.doesNotMatch(warning, /203\.0\.113\.7|service-key|ana@example/);
+  }
+});
+test('a hanging counter is cut short, the contact goes on and the total wait stays within the existing limit', async () => {
+  await quiet(async warnings => {
+    let signal;
+    const [calls, transport] = world({ limit: (_, options) => { signal = options.signal; return new Promise(() => {}); } });
+    const started = Date.now();
+    assert.equal((await handleContact(from('203.0.113.7'), storeEnv, transport, 200)).status, 202);
+    assert.ok(Date.now() - started < 150, 'the check took at most a quarter of the limit');
+    assert.equal(signal.aborted, true);
+    assert.ok(isEmail(calls[1].url));
+    assert.deepEqual(warnings, ['[rate-limit] not checked, submission allowed: timeout']);
+    // Counter, database and email all hanging: still bounded by the same total.
+    const [, stuck] = world({ limit: () => new Promise(() => {}), db: () => new Promise(() => {}), mail: () => new Promise(() => {}) });
+    const again = Date.now();
+    assert.equal((await handleContact(from('203.0.113.7'), storeEnv, stuck, 200)).status, 504);
+    assert.ok(Date.now() - again < 290, 'bounded by the existing limit');
+  });
+});
+test('without supabase configured there is no limit and no call to the counter', async () => {
+  for (const config of [env, { ...env, NEXT_PUBLIC_SUPABASE_URL: 'https://project.supabase.co' }, { ...env, SUPABASE_SERVICE_ROLE_KEY: 'service-key' }, { ...storeEnv, NEXT_PUBLIC_SUPABASE_URL: 'http://project.supabase.co' }, { ...storeEnv, SUPABASE_SERVICE_ROLE_KEY: 'a\nb' }]) {
+    assert.equal(rateLimitConfig(config), null);
+    let outbound = 0;
+    assert.deepEqual(await statuses(8, () => from('203.0.113.7'), config, async url => { outbound += 1; assert.ok(isEmail(url)); return ok(); }), Array(8).fill(202));
+    assert.equal(outbound, 8);
+  }
+  assert.equal(await checkRateLimit(null, new Headers(), () => { throw new Error('never called'); }), 'ok');
+});
+test('the honeypot, invalid input and foreign origins return as before and never reach the counter', async () => {
+  const limiter = counter();
+  const [calls, transport] = world({ limit: limiter.limit });
+  for (let index = 0; index < 20; index += 1) {
+    const trapped = await handleContact(from('203.0.113.7', { ...lead, website: 'https://spam.example' }), storeEnv, transport);
+    assert.equal(trapped.status, 400);
+    assert.match((await trapped.json()).message, /^Revisa los campos/);
+  }
+  assert.equal((await handleContact(from('203.0.113.7', { ...lead, email: 'invalid' }), storeEnv, transport)).status, 400);
+  assert.equal((await handleContact(from('203.0.113.7', lead, { origin: 'https://evil.example' }), storeEnv, transport)).status, 403);
+  assert.equal((await handleContact(from('203.0.113.7', '{'), storeEnv, transport)).status, 400);
+  assert.equal(calls.limiter.length, 0);
+  assert.equal(limiter.rows.size, 0);
+  // The visitor behind that same address still has the whole allowance.
+  assert.deepEqual(await statuses(6, () => from('203.0.113.7'), storeEnv, transport), [202, 202, 202, 202, 202, 429]);
+});
+test('a missing or odd address is never guessed: the submission counts only against the global limit', async () => {
+  const cases = [{}, { 'x-forwarded-for': '' }, { 'x-forwarded-for': 'unknown' }, { 'x-forwarded-for': '999.1.1.1' }, { 'x-forwarded-for': '203.0.113.7:4711' }, { 'x-forwarded-for': '<script>' }, { 'x-forwarded-for': 'a'.repeat(500) }, { 'x-real-ip': 'localhost' }, { 'x-forwarded-for': ', 203.0.113.7' }];
+  const limiter = counter();
+  const [calls, transport] = world({ limit: limiter.limit });
+  for (const headers of cases) {
+    assert.equal(senderAddress(new Headers(headers)), undefined, JSON.stringify(headers));
+    assert.equal((await handleContact(request(lead, headers), storeEnv, transport)).status, 202);
+    assert.equal(calls.limiter.at(-1).payload.p_key, null);
+  }
+  assert.deepEqual([...limiter.rows], [[[...limiter.rows][0][0], cases.length]]);
+  assert.match([...limiter.rows][0][0], /^global\|/);
+  // Unknown senders share no bucket of their own, so only the global limit can stop them.
+  const [, capped] = world({ limit: counter().limit });
+  assert.deepEqual(await statuses(3, () => request(), { ...storeEnv, CONTACT_RATE_LIMIT_GLOBAL_MAX: '2' }, capped), [202, 202, 429]);
+});
+test('the address is read from the proxy headers in one canonical form', () => {
+  const address = headers => senderAddress(new Headers(headers));
+  assert.equal(address({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }), '203.0.113.7');
+  assert.equal(address({ 'x-forwarded-for': ' 203.0.113.7 ' }), '203.0.113.7');
+  assert.equal(address({ 'x-real-ip': '198.51.100.9', 'x-forwarded-for': '203.0.113.7' }), '198.51.100.9', 'x-real-ip goes first');
+  assert.equal(address({ 'x-real-ip': 'garbage', 'x-forwarded-for': '203.0.113.7' }), '203.0.113.7');
+  assert.equal(address({ 'x-forwarded-for': '::ffff:203.0.113.7' }), '203.0.113.7');
+  // One IPv6 customer owns a whole /64: every address in it is the same sender.
+  for (const value of ['2001:db8:12:3400::1', '2001:0DB8:0012:3400:ffff:ffff:ffff:ffff', '2001:db8:12:3400:1:2:3:4']) {
+    assert.equal(address({ 'x-forwarded-for': value }), '2001:db8:12:3400::/64', value);
+  }
+  assert.equal(address({ 'x-forwarded-for': '2001:db8::1' }), '2001:db8:0:0::/64');
+  assert.equal(address({ 'x-forwarded-for': '::1' }), '0:0:0:0::/64');
+  assert.notEqual(address({ 'x-forwarded-for': '2001:db8:12:3401::1' }), '2001:db8:12:3400::/64');
+});
+test('the address never reaches the database in the clear: only a keyed hash that the salt changes', async () => {
+  const limiter = counter();
+  const [calls, transport] = world({ limit: limiter.limit });
+  const v6 = '2001:db8:12:3400::1';
+  for (const ip of ['203.0.113.7', v6]) {
+    assert.equal((await handleContact(from(ip, full, { 'user-agent': 'TestAgent/1.0' }), storeEnv, transport)).status, 202);
+  }
+  for (const call of [...calls.limiter, ...calls]) {
+    assert.doesNotMatch(`${call.url} ${JSON.stringify(call.payload)}`, /203\.0\.113\.7|2001:db8|TestAgent/i);
+  }
+  for (const id of limiter.rows.keys()) assert.match(id, /^(global|ip:[0-9a-f]{64})\|\d+$/);
+  const [first, second] = calls.limiter;
+  assert.match(first.payload.p_key, /^[0-9a-f]{64}$/);
+  assert.notEqual(first.payload.p_key, second.payload.p_key);
+  assert.deepEqual(Object.keys(first.payload), ['p_key', 'p_limit', 'p_window_seconds', 'p_global_limit', 'p_global_window_seconds']);
+  assert.equal(first.method, 'POST');
+  assert.equal(first.headers.apikey, 'service-key');
+  assert.equal(first.headers.Authorization, 'Bearer service-key');
+  // Keyed, not a bare hash: without the secret the 2^32 IPv4 addresses cannot be tried against a stored key.
+  const headers = new Headers({ 'x-forwarded-for': '203.0.113.7' });
+  assert.notEqual(first.payload.p_key, sha('203.0.113.7'));
+  assert.equal(first.payload.p_key, senderKey(headers, 'service-key'), 'without a salt the service role key is the secret');
+  const salted = rateLimitConfig({ ...storeEnv, CONTACT_RATE_LIMIT_SALT: 'a-long-random-server-secret' });
+  assert.equal(salted.secret, 'a-long-random-server-secret');
+  assert.notEqual(senderKey(headers, salted.secret), first.payload.p_key);
+  assert.equal(rateLimitConfig({ ...storeEnv, CONTACT_RATE_LIMIT_SALT: 'short' }).secret, 'service-key', 'a salt under 16 characters is ignored');
+});
+test('the conversions api, the thanks flow and the stored lead are untouched by an allowed submission', async () => {
+  const limiter = counter();
+  const [calls, transport] = world({ limit: limiter.limit });
+  const response = await handleContact(metaRequest(), { ...metaEnv, ...storeEnv }, transport);
+  assert.equal(response.status, 202);
+  assert.match((await response.json()).message, /^Tu consulta fue aceptada/);
+  assert.deepEqual(calls.map(call => call.url.split('?')[0]), ['https://project.supabase.co/rest/v1/leads', 'https://api.resend.com/emails', 'https://project.supabase.co/rest/v1/leads', 'https://graph.facebook.com/v26.0/123456789012345/events']);
+  assert.equal(calls.at(-1).payload.data[0].user_data.client_ip_address, '203.0.113.7');
+});
+test('migration 0011 keeps the counter private: row level security, no policy, no grant to anon or authenticated', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/0011_contact_rate_limit.sql', import.meta.url), 'utf8').toLowerCase();
+  assert.match(sql, /alter table public\.contact_rate_limits enable row level security/);
+  assert.doesNotMatch(sql, /create policy/);
+  assert.match(sql, /revoke all on public\.contact_rate_limits from public, anon, authenticated/);
+  assert.match(sql, /revoke all on function public\.contact_rate_limit_hit\(text, integer, integer, integer, integer\) from public, anon, authenticated/);
+  assert.doesNotMatch(sql.replace(/--.*$/gm, ''), /grant[^;]*\bto\b[^;]*\b(anon|authenticated|public)\b/);
+  assert.match(sql, /security invoker\s+set search_path = ''/);
+  assert.match(sql, /check \(key ~ '\^\(global\|ip:\[0-9a-f\]\{64\}\)\$'\)/);
+  assert.match(sql, /delete from public\.contact_rate_limits where window_start </);
+  assert.doesNotMatch(sql, /\binet\b|ip_address|user_agent/);
 });

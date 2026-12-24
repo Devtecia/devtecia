@@ -13,6 +13,7 @@ Next.js website with a contact form at `/hablemos`.
 | `RESEND_API_KEY` | Resend API credential; never expose it to the browser. |
 | `CONTACT_FROM_EMAIL` | Sender address on a domain verified in Resend, optionally `Devtecia <address@domain>`. |
 | `NEXT_PUBLIC_SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` | With both set, every accepted contact is stored in the `leads` table before the email. The service role key is server-only. |
+| `CONTACT_RATE_LIMIT_*` | Optional tuning of the contact form rate limit (see "Límite de envíos"). It needs the two Supabase values above and migration `0011`. |
 
 The recipient is fixed server-side to `info@devtecia.com`. The visitor's email is the reply-to address. Missing email configuration returns an unavailable error, not success, unless the contact was stored (see below). Restart the server after changing environment variables.
 
@@ -35,6 +36,28 @@ Cada envío válido del formulario se **guarda primero** en la tabla `leads` de 
 - La medición no cambió: el `Lead` de la Conversions API sigue saliendo solo cuando Resend acepta el correo. Si el contacto se guardó pero el correo falló, el visitante llega a `/gracias` y el Pixel del navegador sí cuenta el lead (con consentimiento); el servidor no lo envía.
 
 La lógica vive en `lib/lead-store.mjs` (guardado) y `lib/contact.mjs` (orden y resultados).
+
+## Límite de envíos
+
+`/api/contact` cuenta cada envío válido **antes** de guardar el contacto, enviar el correo o avisar a Meta. Si el remitente o el sitio completo superan su cupo, el servidor responde `429` con un mensaje que ofrece escribir a `info@devtecia.com` (el formulario añade debajo el enlace de WhatsApp si `NEXT_PUBLIC_WHATSAPP_NUMBER` está configurado) y **no pasa nada más**: no se guarda el contacto, no sale correo y no se envía el evento a la Conversions API. El visitante conserva sus campos.
+
+**Cómo funciona.** El sitio corre en funciones sin servidor que no comparten memoria, así que el contador vive en Supabase: una sola llamada a la función SQL `contact_rate_limit_hit` (migración `0011_contact_rate_limit.sql`) suma el envío y decide, de forma atómica. Son ventanas fijas: una fila por clave y ventana en la tabla `contact_rate_limits`.
+
+| Límite | Por defecto | Variable (opcional) |
+| --- | --- | --- |
+| Por remitente | 5 envíos cada 10 minutos | `CONTACT_RATE_LIMIT_MAX` y `CONTACT_RATE_LIMIT_WINDOW_SECONDS` (60 a 86400) |
+| Todo el sitio | 60 envíos por hora | `CONTACT_RATE_LIMIT_GLOBAL_MAX` y `CONTACT_RATE_LIMIT_GLOBAL_WINDOW_SECONDS` (60 a 86400) |
+
+- **Por qué esos números.** Una persona envía el formulario una vez, a lo sumo dos o tres si corrige algo; cinco en diez minutos deja margen para varias personas de una misma oficina o de la misma red móvil sin dejar que un robot pase de 30 envíos por hora desde un origen. El tope global es la red de seguridad contra un ataque que rota direcciones: 60 por hora está muy por encima del volumen esperado de una campaña y limita el daño a 60 correos, filas y eventos por hora. Si una campaña llegara a acercarse a ese volumen, sube `CONTACT_RATE_LIMIT_GLOBAL_MAX`. Un valor `0` apaga ese límite; un valor que no sea un número válido usa el de por defecto.
+- **Qué remitente se cuenta.** La dirección IP sale de `x-real-ip` y, si falta, del primer valor de `x-forwarded-for`. El repositorio apunta a Vercel como hosting (`VERCEL_URL` en el código del panel y las notas de `odd/tasks`); allí la plataforma sobrescribe ambas cabeceras con la IP pública del visitante, así que un cliente no puede falsificarlas. Detrás de otro proxy que no las sobrescriba sí se podrían falsificar: por eso existe el tope global. En IPv6 se cuenta la red `/64` completa. Sin una IP reconocible, el envío solo cuenta contra el tope global.
+- **No se guarda la IP.** A la base de datos solo llega un HMAC-SHA-256 de la dirección, calculado con un secreto que no está en la base de datos: `CONTACT_RATE_LIMIT_SALT` (solo servidor, mínimo 16 caracteres) o, si no se define, la clave de servicio de Supabase. La tabla rechaza cualquier clave que no sea `global` o `ip:` más 64 caracteres hexadecimales. Las filas de ventanas viejas (más de dos días) se borran en cada llamada, así que la tabla no crece.
+- **Falla abierto.** Sin Supabase configurado, sin la migración `0011` aplicada, o si el contador responde con error, algo inesperado o tarda más de 1,5 s, el envío sigue como si no hubiera límite y queda un aviso `[rate-limit] not checked, submission allowed` en el log del servidor (sin datos personales). Perder un contacto real es peor que dejar pasar un abuso. Ese tiempo sale de la parte del guardado, dentro del mismo límite total de 8 s.
+- **Qué no consume cupo.** Los envíos que fallan la comprobación de origen, la validación o el campo trampa se responden como siempre, antes del contador: no gastan el cupo de un visitante real ni revelan que hay un límite.
+- **Acceso.** La tabla tiene seguridad por filas sin ninguna política y sin permisos para `anon` ni `authenticated`; la función solo la puede ejecutar la clave de servicio.
+
+**Lo que NO hace.** No sustituye un control de abuso en el borde del hosting (firewall o límite de peticiones de la plataforma): la petición ya llegó a la función y ya costó una ejecución y una llamada a Supabase. No limita las peticiones inválidas. No detiene un ataque distribuido bien hecho: quien rote direcciones solo choca con el tope global, y al llenarlo deja sin formulario a los visitantes reales hasta la siguiente hora (ven el mensaje con el correo y WhatsApp). No distingue personas de robots (no hay captcha). Las ventanas son fijas: en el cambio de ventana un remitente puede hacer hasta el doble de su cupo en pocos minutos.
+
+La lógica vive en `lib/rate-limit.mjs`.
 
 ## Campañas de redes sociales
 
@@ -79,12 +102,13 @@ npx tsx --test tests/*.test.ts
 npm run build
 ```
 
-Tests use a mocked transport: they do not contact Resend, Supabase or Meta, send no email and store nothing. The `.mjs` server module has a colocated `.d.mts` declaration for TypeScript callers without enabling JavaScript project-wide.
+Tests use a mocked transport: they do not contact Resend, Supabase or Meta, send no email and store nothing. The rate limit tests use an in-memory copy of the SQL counter. The `.mjs` server module has a colocated `.d.mts` declaration for TypeScript callers without enabling JavaScript project-wide.
 
 ## Before production
 
 - Configure Resend account credentials and a verified sending domain outside this repository; DNS and deployment changes require authorization.
-- Put `/api/contact` behind a production rate-limiting/abuse-control gate at the hosting edge. This implementation does not claim distributed rate limiting. Origin checks and a honeypot are defense-in-depth, not authentication or bot protection.
+- Apply migration `0011_contact_rate_limit.sql` (see `supabase/README.md`): until then the contact form rate limit does nothing and the form works as before. Afterwards, check on the deployed site that a sixth submission in ten minutes gets the 429 message. The limit has been tested with a mocked counter and the SQL on a local PostgreSQL, never against the real project or the real hosting headers.
+- Still put `/api/contact` behind a rate-limiting/abuse-control gate at the hosting edge. The application limit (see "Límite de envíos") is a backstop, not a replacement: it does not stop distributed attacks or the cost of the requests themselves. Origin checks and a honeypot are defense-in-depth, not authentication or bot protection.
 - Verify the hosting proxy preserves the public request URL origin. The endpoint rejects absent or mismatched Origin headers.
 - Apply migration `0010_leads.sql` (see `supabase/README.md`) and confirm `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set in hosting; then send one real test contact and check it appears in `/admin/leads`. Lead storage has only been tested with a mocked database.
 - Run an authorized end-to-end email check and browser accessibility/mobile QA. No live email delivery has been verified locally.
